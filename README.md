@@ -10,7 +10,7 @@ A **BepInEx 5** plugin for **Nuclear Option** (Unity Mono) that reduces CPU phys
 - Caches initial `GroundVehicleFields` (mass, inertia tensor, suspension/speed parameters) per vehicle type on first spawn so repeated spawns skip redundant setup calculations.
 - Optimizes fallen pilots with a 60s AI capture/rescue interval (closest unit), immediate 100m human-player rescue responsiveness, no friendly-rescue collisions, and a 300s despawn timer.
 - **Multiplayer:** Runs full optimizations server-side on **Hosts** and **Dedicated Servers** (`Unit.LocalSim`), automatically protecting `Level 0` around all connected human players. Safe on **Clients** (only affects local aircraft and client debris).
-- Includes a toggleable diagnostics HUD (`F9` default) and CSV/summary benchmark exporter (`F10` default) in `BepInEx/telemetry/`.
+- Includes a toggleable diagnostics HUD (hidden by default; `F9` default) and CSV/summary benchmark exporter (`F10` default) in `BepInEx/telemetry/`.
 
 <details>
 <summary><strong>Levels (Level 0 – Level 3)</strong></summary>
@@ -33,7 +33,7 @@ Settings are generated in `BepInEx/config/com.nuclearoption.adaptivesim.cfg` and
 - **`[3. Level 2 - Minimal]`**: `EnableSpeedScaledGroundSeaUpdates`, `GroundVehicleSimulationDistance` (`8000m`), `ShipSimulationDistance` (`12000m`), `MinMovingUpdateDivisor` (`2`), `MaxMovingUpdateDivisor` (`8`), `EnableSharedPhysicsCaching`.
 - **`[4. Level 3 - Sleeping]`**: `EnableAutomaticRigidbodySleeping`, `DebrisSimulationDistance` (`4000m`), `StationarySpeedThresholdKmh` (`0.5 km/h`).
 - **`[5. Fallen Pilots]`**: `EnableFallenPilotOptimization`, `FallenPilotDespawnSec` (`300s`), `FallenPilotCheckIntervalSec` (`60s`), `PlayerRescueDistance` (`100m`), `DisableFriendlyRescueCollision`.
-- **`[6. Diagnostics]`**: `PerformanceStatistics`, `ProfileGameMethods`, `SampleRigidbodies`, `AutoRecordInMission`, `ToggleOverlayKey`, `ToggleBenchmarkKey`.
+- **`[6. Diagnostics]`**: `PerformanceStatistics` (`false` by default), `ProfileGameMethods`, `SampleRigidbodies`, `AutoRecordInMission`, `ToggleOverlayKey`, `ToggleBenchmarkKey`.
 
 </details>
 
@@ -55,3 +55,12 @@ Requires **.NET SDK** (targeting `net472`), **BepInEx 5**, and a local installat
 
 ```bash
 dotnet build NuclearOption-AdaptiveSim.csproj -c Release
+```
+
+The project references Nuclear Option's `Managed` and `BepInEx/core` assemblies and copies the compiled `NuclearOption.AdaptiveSim.dll` to `BepInEx/plugins/NuclearOption-AdaptiveSim/`.
+
+</details>
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).

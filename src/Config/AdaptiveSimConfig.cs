@@ -237,8 +237,8 @@ namespace NuclearOption.AdaptiveSim.Config
             PerformanceStatistics = config.Bind(
                 "6. Diagnostics",
                 "PerformanceStatistics",
-                true,
-                "Show the on-screen performance diagnostics overlay (toggleable in-game)."
+                false,
+                "Show the on-screen performance diagnostics overlay on startup (toggleable in-game)."
             );
 
             ProfileGameMethods = config.Bind(

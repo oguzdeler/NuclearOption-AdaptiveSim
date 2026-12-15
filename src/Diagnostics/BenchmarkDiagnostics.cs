@@ -459,7 +459,7 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
                 if (_recording)
                 {
                     float elapsed = Time.unscaledTime - _sessionStartTime;
-                    GUI.Box(new Rect(14, 14, 290, 26), $"AdaptiveSim [REC {elapsed:F0}s] (F9: Overlay | F10: Stop)", _boxStyle);
+                    GUI.Box(new Rect(14, 14, 340, 26), $"AdaptiveSim [REC {elapsed:F0}s] ({_config.ToggleOverlayKey.Value}: Overlay | {_config.ToggleBenchmarkKey.Value}: Stop)", _boxStyle);
                 }
                 return;
             }
@@ -467,7 +467,7 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
             GUILayout.BeginArea(_windowRect, _boxStyle);
             string mode = _config.EnableAdaptiveSimulation.Value ? "ADAPTIVE ON" : "BASELINE (VANILLA)";
             string rec = _recording ? $" [REC {Time.unscaledTime - _sessionStartTime:F0}s]" : " [IDLE]";
-            GUILayout.Label($"Nuclear Option AdaptiveSim [{mode}]{rec}  (F9: UI | F10: Rec)", _labelStyle);
+            GUILayout.Label($"Nuclear Option AdaptiveSim [{mode}]{rec}  ({_config.ToggleOverlayKey.Value}: UI | {_config.ToggleBenchmarkKey.Value}: Rec)", _labelStyle);
             GUILayout.Label($"FPS: {_hudAvgFps:F1}  |  1% Low: {_hudOnePercentLowFps:F1}  |  Frame: {_hudAvgFrameMs:F2} ms", _labelStyle);
             if (_simManager != null && _config.EnableAdaptiveSimulation.Value)
             {
