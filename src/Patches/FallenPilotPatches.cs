@@ -135,7 +135,9 @@ namespace NuclearOption.AdaptiveSim.Patches
                 return;
             }
 
-            int intervalMs = Mathf.RoundToInt(_config.FallenPilotCheckIntervalSec.Value * 1000f);
+            int intervalSec = Mathf.Max(1, Mathf.RoundToInt(_config.FallenPilotCheckIntervalSec.Value));
+            int aiElapsedSec = intervalSec; // run initial AI check immediately once landed
+            float playerRescueDistSq = _config.PlayerRescueDistance.Value * _config.PlayerRescueDistance.Value;
             var pilotCol = _pilotColliderField?.GetValue(pilot) as Collider;
 
             while (pilot != null && !cancel.IsCancellationRequested)
@@ -146,28 +148,52 @@ namespace NuclearOption.AdaptiveSim.Patches
                 bool slung = _slungField != null && (bool)_slungField.GetValue(pilot);
                 if (!slung)
                 {
-                    Unit closestUnit = null;
-                    float closestDistSq = 500f * 500f;
                     Vector3 pilotPos = pilot.transform.position;
-                    gridSquares = BattlefieldGrid.GetGridSquaresInRange(pilot.transform.GlobalPosition(), 1000f);
+                    Unit closestUnit = null;
 
-                    for (int i = 0; i < gridSquares.Count; i++)
+                    // Fast 1s check for human players within PlayerRescueDistance (100m default)
+                    var allUnits = UnitRegistry.allUnits;
+                    float bestPlayerDistSq = playerRescueDistSq;
+                    for (int i = 0; i < allUnits.Count; i++)
                     {
-                        var units = gridSquares[i].units;
-                        for (int j = 0; j < units.Count; j++)
+                        if (allUnits[i] is Aircraft pAc && pAc.Player != null && !pAc.disabled && pAc.NetworkHQ != null
+                            && pAc.definition.captureCapacity != 0 && pAc != parentAircraft
+                            && pAc.speed <= 1f && pAc.radarAlt <= pAc.definition.spawnOffset.y + 1f)
                         {
-                            Unit unit = units[j];
-                            if (unit == null || unit.disabled || unit.NetworkHQ == null || unit.radarAlt > 3f || unit.definition.captureCapacity == 0 || unit == parentAircraft)
-                                continue;
-
-                            if (unit is Aircraft ac && (ac.speed > 1f || ac.radarAlt > ac.definition.spawnOffset.y + 1f))
-                                continue;
-
-                            float distSq = (pilotPos - unit.transform.position).sqrMagnitude;
-                            if (distSq < closestDistSq)
+                            float dSq = (pilotPos - pAc.transform.position).sqrMagnitude;
+                            if (dSq <= bestPlayerDistSq)
                             {
-                                closestDistSq = distSq;
-                                closestUnit = unit;
+                                bestPlayerDistSq = dSq;
+                                closestUnit = pAc;
+                            }
+                        }
+                    }
+
+                    // Full AI capture/rescue scan only every FallenPilotCheckIntervalSec (60s default)
+                    if (closestUnit == null && aiElapsedSec >= intervalSec)
+                    {
+                        aiElapsedSec = 0;
+                        float closestDistSq = 500f * 500f;
+                        gridSquares = BattlefieldGrid.GetGridSquaresInRange(pilot.transform.GlobalPosition(), 1000f);
+
+                        for (int i = 0; i < gridSquares.Count; i++)
+                        {
+                            var units = gridSquares[i].units;
+                            for (int j = 0; j < units.Count; j++)
+                            {
+                                Unit unit = units[j];
+                                if (unit == null || unit.disabled || unit.NetworkHQ == null || unit.radarAlt > 3f || unit.definition.captureCapacity == 0 || unit == parentAircraft)
+                                    continue;
+
+                                if (unit is Aircraft ac && (ac.speed > 1f || ac.radarAlt > ac.definition.spawnOffset.y + 1f))
+                                    continue;
+
+                                float distSq = (pilotPos - unit.transform.position).sqrMagnitude;
+                                if (distSq < closestDistSq)
+                                {
+                                    closestDistSq = distSq;
+                                    closestUnit = unit;
+                                }
                             }
                         }
                     }
@@ -189,7 +215,8 @@ namespace NuclearOption.AdaptiveSim.Patches
                     }
                 }
 
-                await UniTask.Delay(intervalMs, ignoreTimeScale: true);
+                await UniTask.Delay(1000, ignoreTimeScale: true);
+                aiElapsedSec++;
             }
         }
     }

@@ -39,6 +39,7 @@ namespace NuclearOption.AdaptiveSim.Config
         public ConfigEntry<bool> EnableFallenPilotOptimization { get; }
         public ConfigEntry<float> FallenPilotDespawnSec { get; }
         public ConfigEntry<float> FallenPilotCheckIntervalSec { get; }
+        public ConfigEntry<float> PlayerRescueDistance { get; }
         public ConfigEntry<bool> DisableFriendlyRescueCollision { get; }
 
         // 6. Diagnostics & Benchmarking
@@ -215,7 +216,14 @@ namespace NuclearOption.AdaptiveSim.Config
                 "5. Fallen Pilots",
                 "FallenPilotCheckIntervalSec",
                 60f,
-                new ConfigDescription("Interval (seconds) between fallen pilot capture/rescue checks (vanilla is 5s).", new AcceptableValueRange<float>(5f, 180f))
+                new ConfigDescription("Interval (seconds) between AI fallen pilot capture/rescue checks (vanilla is 5s).", new AcceptableValueRange<float>(5f, 180f))
+            );
+
+            PlayerRescueDistance = config.Bind(
+                "5. Fallen Pilots",
+                "PlayerRescueDistance",
+                100f,
+                new ConfigDescription("Distance (m) within which a player in a rescue-capable vehicle immediately rescues a fallen pilot.", new AcceptableValueRange<float>(25f, 500f))
             );
 
             DisableFriendlyRescueCollision = config.Bind(

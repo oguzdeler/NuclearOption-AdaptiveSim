@@ -24,11 +24,15 @@ namespace NuclearOption.AdaptiveSim.Patches
         private static AdaptiveSimConfig _config;
         private static readonly Dictionary<int, CachedVehiclePhysics> _sharedPhysicsCache = new Dictionary<int, CachedVehiclePhysics>(64);
         private static readonly Dictionary<int, Vector3> _preVelocity = new Dictionary<int, Vector3>(64);
+        private static readonly Dictionary<int, GroundVehicleFields> _spawnFieldsCache = new Dictionary<int, GroundVehicleFields>(64);
+        private static readonly AccessTools.FieldRef<GroundVehicle, PtrAllocation<GroundVehicleFields>> GvJobFieldsRef =
+            AccessTools.FieldRefAccess<GroundVehicle, PtrAllocation<GroundVehicleFields>>("JobFields");
 
         public static void ClearCache()
         {
             _sharedPhysicsCache.Clear();
             _preVelocity.Clear();
+            _spawnFieldsCache.Clear();
         }
 
         public static void Apply(Harmony harmony, AdaptiveSimManager manager, AdaptiveSimConfig config, ManualLogSource log)
@@ -64,7 +68,21 @@ namespace NuclearOption.AdaptiveSim.Patches
                     log.LogWarning("[GroundSeaOptimizationPatches] Could not find Ship.ApplyJobResults.");
                 }
 
-                log.LogInfo("[GroundSeaOptimizationPatches] Ground/Sea speed-scaled, shared-physics, and sleeping hooks applied.");
+                var gvSpawn = typeof(GroundVehicle).GetMethod("GetOrCreateJobField", any);
+                if (gvSpawn != null)
+                {
+                    harmony.Patch(
+                        gvSpawn,
+                        prefix: new HarmonyMethod(typeof(GroundSeaOptimizationPatches), nameof(GetOrCreateJobFieldPrefix)),
+                        postfix: new HarmonyMethod(typeof(GroundSeaOptimizationPatches), nameof(GetOrCreateJobFieldPostfix))
+                    );
+                }
+                else
+                {
+                    log.LogWarning("[GroundSeaOptimizationPatches] Could not find GroundVehicle.GetOrCreateJobField.");
+                }
+
+                log.LogInfo("[GroundSeaOptimizationPatches] Ground/Sea speed-scaled, spawn-cache, shared-physics, and sleeping hooks applied.");
             }
             catch (Exception ex)
             {
@@ -152,6 +170,50 @@ namespace NuclearOption.AdaptiveSim.Patches
 
             int divisor = _manager.GetUpdateDivisor(__instance);
             return _manager.ShouldRunThisPhysicsTick(__instance, divisor);
+        }
+
+        private static bool GetOrCreateJobFieldPrefix(GroundVehicle __instance, ref Ptr<GroundVehicleFields> __result, out bool __state)
+        {
+            __state = false;
+            if (_config == null || !_config.EnableAdaptiveSimulation.Value || !_config.EnableSharedPhysicsCaching.Value) return true;
+            if (__instance.definition == null) return true;
+
+            ref var alloc = ref GvJobFieldsRef(__instance);
+            if (alloc.IsCreated) return true;
+
+            int defId = __instance.definition.GetInstanceID();
+            if (_spawnFieldsCache.TryGetValue(defId, out var template))
+            {
+                JobsAllocator<GroundVehicleFields>.Allocate(ref alloc);
+                ref var reference = ref alloc.Ref();
+                reference.maxRadius = template.maxRadius;
+                reference.acceleration = template.acceleration;
+                if (__instance.rb != null) __instance.rb.mass = template.mass;
+                reference.mass = template.mass;
+                reference.inertiaTensor = template.inertiaTensor;
+                reference.mobile = template.mobile;
+                reference.topSpeedOnroad = template.topSpeedOnroad;
+                reference.topSpeedOffroad = template.topSpeedOffroad;
+                reference.suspensionTravel = template.suspensionTravel;
+                reference.dampingRate = template.dampingRate;
+                reference.springRate = template.springRate;
+                reference.frictionCoef = template.frictionCoef;
+                __result = alloc;
+                return false;
+            }
+
+            __state = true;
+            return true;
+        }
+
+        private static void GetOrCreateJobFieldPostfix(GroundVehicle __instance, bool __state)
+        {
+            if (!__state || __instance.definition == null) return;
+            ref var alloc = ref GvJobFieldsRef(__instance);
+            if (alloc.IsCreated)
+            {
+                _spawnFieldsCache[__instance.definition.GetInstanceID()] = alloc.Ref();
+            }
         }
     }
 }

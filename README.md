@@ -17,7 +17,12 @@ A **BepInEx 5** plugin for **Nuclear Option** (Unity Mono) that reduces CPU phys
   - Static buildings, ground radar installations, stationary kinematic vehicles, and settled distant wreckage/debris.
   - Rigidbodies sleep while weapon turrets and radars stay active.
 - **Fallen Pilots**
-  - Replaces the 5s capture/rescue poll with a configurable 60s check (picking the closest friendly or enemy unit), disables collisions with rescuing friendlies, and despawns unrescued pilots after 300s.
+  - Replaces the 5s AI capture/rescue poll with a configurable 60s check (picking the closest friendly or enemy unit), keeps player rescues responsive within 100m, disables collisions with rescuing friendlies, and despawns unrescued pilots after 300s.
+- **Vehicle Spawn Pre-Calculation Caching**
+  - Caches initial `GroundVehicleFields` (mass, inertia tensor, suspension/speed parameters) per vehicle type on first spawn and reuses them on subsequent spawns.
+- **Multiplayer Support (Host, Dedicated Server, Client)**
+  - **Host & Dedicated Server**: Full support—all simulation levels, AI/ground/sea optimizations, and fallen-pilot rules run server-side (`Unit.LocalSim`), automatically keeping `Level 0` around all connected human players.
+  - **Client**: Safe to install—only runs on client-owned local aircraft (always `Level 0`) and client-side debris sleeping, never interfering with server authority or Mirage network sync.
 - **Diagnostics & Benchmarking**
   - On-screen HUD overlay (`F9` default; configurable) and CSV + summary telemetry exported to `BepInEx/telemetry/`.
 
