@@ -34,6 +34,13 @@ namespace NuclearOption.AdaptiveSim.Simulation
         private const float LocalCombatHotspotRadius = 2500f;
         private const int MaxAircraftPhysicsLodTransitionsPerTick = 2;
 
+        private static readonly System.Reflection.FieldInfo WreckDebrisRbField =
+            typeof(Wreckage).GetField("debrisRB", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        private static readonly System.Reflection.FieldInfo DebrisListField =
+            typeof(DebrisManager).GetField("debrisObjects", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        private static readonly HarmonyLib.AccessTools.FieldRef<GroundVehicle, NuclearOption.Jobs.PtrAllocation<NuclearOption.Jobs.GroundVehicleFields>> GvJobFieldsRef =
+            HarmonyLib.AccessTools.FieldRefAccess<GroundVehicle, NuclearOption.Jobs.PtrAllocation<NuclearOption.Jobs.GroundVehicleFields>>("JobFields");
+
         // Diagnostics counters
         public int TotalTracked { get; private set; }
         public int CountL0 { get; private set; }
@@ -65,6 +72,15 @@ namespace NuclearOption.AdaptiveSim.Simulation
                 {
                     TransitionUnit(state, SimLevel.Full);
                 }
+            }
+        }
+
+        public void WakeSleepingUnit(Unit unit)
+        {
+            if (unit == null) return;
+            if (_tracked.TryGetValue(unit.GetInstanceID(), out var state) && state.Level == SimLevel.Sleeping)
+            {
+                TransitionUnit(state, SimLevel.Reduced);
             }
         }
 
@@ -141,6 +157,7 @@ namespace NuclearOption.AdaptiveSim.Simulation
             float acDist = _config.AircraftSimulationDistance.Value;
             float gvDist = _config.GroundVehicleSimulationDistance.Value;
             float mslDist = _config.MissileSimulationDistance.Value;
+            float debrisDist = _config.DebrisSimulationDistance.Value;
 
             int l0 = 0, l1 = 0, l2 = 0, l3 = 0;
             int acPhysLodBudget = MaxAircraftPhysicsLodTransitionsPerTick;
@@ -165,7 +182,7 @@ namespace NuclearOption.AdaptiveSim.Simulation
                 }
 
                 state.IsTargetedByMissile = _missileTargets.Contains(id);
-                SimLevel desired = ComputeDesiredLevel(u, state, now, acDist, gvDist, mslDist);
+                SimLevel desired = ComputeDesiredLevel(u, state, now, acDist, gvDist, mslDist, debrisDist);
                 if (desired != state.Level)
                 {
                     bool demoting = desired > state.Level;
@@ -215,11 +232,29 @@ namespace NuclearOption.AdaptiveSim.Simulation
             CountL1 = l1;
             CountL2 = l2;
             CountL3 = l3;
+
+            if (_config.EnableAutomaticRigidbodySleeping.Value)
+            {
+                SleepDistantWreckageAndDebris(debrisDist);
+            }
         }
 
-        private SimLevel ComputeDesiredLevel(Unit u, TrackedUnitState state, float now, float acDist, float gvDist, float mslDist)
+        private SimLevel ComputeDesiredLevel(Unit u, TrackedUnitState state, float now, float acDist, float gvDist, float mslDist, float debrisDist)
         {
-            if (u.disabled || !u.LocalSim) return SimLevel.Full;
+            if (!u.LocalSim) return SimLevel.Full;
+            if (u.disabled)
+            {
+                if (_config.EnableAutomaticRigidbodySleeping.Value && u.rb != null && !u.rb.isKinematic
+                    && u.rb.velocity.sqrMagnitude < 0.25f && u.rb.angularVelocity.sqrMagnitude < 0.25f)
+                {
+                    Vector3 dPos = u.transform.position;
+                    if (!_playerGrid.IsNearAnyHotspot(dPos, debrisDist) && !_combatGrid.IsNearAnyHotspot(dPos, LocalCombatHotspotRadius))
+                    {
+                        return SimLevel.Sleeping;
+                    }
+                }
+                return SimLevel.Full;
+            }
             if (state.IsTargetedByMissile) return SimLevel.Full;
             if (now - state.LastCombatTime < CombatWakeCooldownSec) return SimLevel.Full;
 
@@ -246,9 +281,14 @@ namespace NuclearOption.AdaptiveSim.Simulation
             {
                 if (_playerGrid.IsNearAnyHotspot(pos, gvDist * hysteresis)) return SimLevel.Full;
                 if (_combatGrid.IsNearAnyHotspot(pos, LocalCombatHotspotRadius * hysteresis)) return SimLevel.Full;
-                if (_config.EnableAutomaticRigidbodySleeping.Value && gv.rb != null && gv.rb.velocity.sqrMagnitude < 0.05f)
+                if (_config.EnableAutomaticRigidbodySleeping.Value && gv.rb != null && !gv.rb.isKinematic
+                    && gv.rb.velocity.sqrMagnitude < 0.05f && gv.rb.angularVelocity.sqrMagnitude < 0.05f)
                 {
-                    return SimLevel.Sleeping;
+                    ref var jobFieldsAlloc = ref GvJobFieldsRef(gv);
+                    if (!jobFieldsAlloc.IsCreated || Mathf.Abs(jobFieldsAlloc.Ref().inputs.throttle) < 0.05f)
+                    {
+                        return SimLevel.Sleeping;
+                    }
                 }
                 return SimLevel.Reduced;
             }
@@ -268,9 +308,16 @@ namespace NuclearOption.AdaptiveSim.Simulation
                 _log.LogInfo($"[AdaptiveSim] {state.Unit?.name} ({state.Unit?.GetType().Name}): {oldLevel} -> {newLevel}");
             }
 
-            if (newLevel == SimLevel.Full && state.Unit != null && state.Unit.rb != null && state.Unit.rb.IsSleeping())
+            if (state.Unit != null && state.Unit.rb != null && !state.Unit.rb.isKinematic)
             {
-                state.Unit.rb.WakeUp();
+                if (newLevel == SimLevel.Sleeping && !state.Unit.rb.IsSleeping())
+                {
+                    state.Unit.rb.Sleep();
+                }
+                else if (newLevel < SimLevel.Sleeping && oldLevel == SimLevel.Sleeping && state.Unit.rb.IsSleeping())
+                {
+                    state.Unit.rb.WakeUp();
+                }
             }
 
             if (_config.EnableSimpleAircraftPhysicsLod.Value && state.Unit is Aircraft ac && ac.LocalSim && !ac.disabled && ac.Player == null)
@@ -298,6 +345,49 @@ namespace NuclearOption.AdaptiveSim.Simulation
             }
             _tracked.Clear();
             TotalTracked = CountL0 = CountL1 = CountL2 = CountL3 = 0;
+        }
+
+        private void SleepDistantWreckageAndDebris(float debrisDist)
+        {
+            var missionMgr = NetworkSceneSingleton<MissionManager>.i;
+            if (missionMgr != null && missionMgr.listWrecks != null && WreckDebrisRbField != null)
+            {
+                var wrecks = missionMgr.listWrecks;
+                for (int i = 0; i < wrecks.Count; i++)
+                {
+                    var w = wrecks[i];
+                    if (w == null) continue;
+                    var rb = WreckDebrisRbField.GetValue(w) as Rigidbody;
+                    if (rb == null || rb.isKinematic || rb.IsSleeping()) continue;
+                    if (rb.velocity.sqrMagnitude < 0.25f && rb.angularVelocity.sqrMagnitude < 0.25f)
+                    {
+                        Vector3 pos = w.transform.position;
+                        if (!_playerGrid.IsNearAnyHotspot(pos, debrisDist) && !_combatGrid.IsNearAnyHotspot(pos, LocalCombatHotspotRadius))
+                        {
+                            rb.Sleep();
+                        }
+                    }
+                }
+            }
+
+            if (DebrisListField?.GetValue(null) is List<GameObject> debrisList)
+            {
+                for (int i = 0; i < debrisList.Count; i++)
+                {
+                    var go = debrisList[i];
+                    if (go == null) continue;
+                    var rb = go.GetComponent<Rigidbody>();
+                    if (rb == null || rb.isKinematic || rb.IsSleeping()) continue;
+                    if (rb.velocity.sqrMagnitude < 0.25f && rb.angularVelocity.sqrMagnitude < 0.25f)
+                    {
+                        Vector3 pos = go.transform.position;
+                        if (!_playerGrid.IsNearAnyHotspot(pos, debrisDist) && !_combatGrid.IsNearAnyHotspot(pos, LocalCombatHotspotRadius))
+                        {
+                            rb.Sleep();
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -39,6 +39,7 @@ namespace NuclearOption.AdaptiveSim
             SimManager = new AdaptiveSimManager(SimConfig, Logger);
             WakeUpPatches.Apply(_harmony, SimManager, Logger);
             AiOptimizationPatches.Apply(_harmony, SimManager, SimConfig, Logger);
+            SleepOptimizationPatches.Apply(_harmony, SimManager, SimConfig, Logger);
 
             Diagnostics = new BenchmarkDiagnostics();
             Diagnostics.Initialize(SimConfig, SimManager, Logger);
