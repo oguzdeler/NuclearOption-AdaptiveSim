@@ -8,6 +8,7 @@ using BepInEx;
 using BepInEx.Logging;
 using NuclearOption.AdaptiveSim.Config;
 using NuclearOption.Jobs;
+using Unity.Profiling;
 using UnityEngine;
 
 namespace NuclearOption.AdaptiveSim.Diagnostics
@@ -75,6 +76,27 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
         private int _maxRbTotal;
         private long _sumRbSleeping;
 
+        // Unity native ProfilerRecorders (nanoseconds per frame)
+        private ProfilerRecorder _prPhysicsSim;
+        private ProfilerRecorder _prFixedScripts;
+        private ProfilerRecorder _prUpdateScripts;
+        private ProfilerRecorder _prCameraRender;
+
+        private double _winPhysNs;
+        private double _winFixedNs;
+        private double _winUpdateNs;
+        private double _winRenderNs;
+
+        private double _sessPhysNs;
+        private double _sessFixedNs;
+        private double _sessUpdateNs;
+        private double _sessRenderNs;
+
+        private float _hudPhysMs;
+        private float _hudFixedMs;
+        private float _hudUpdateMs;
+        private float _hudRenderMs;
+
         // HUD metrics
         private float _hudAvgFps;
         private float _hudOnePercentLowFps;
@@ -83,7 +105,7 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
         private readonly MethodStatsSnapshot[] _sortedMethods = new MethodStatsSnapshot[(int)ProfiledMethod.Count];
         private GUIStyle _boxStyle;
         private GUIStyle _labelStyle;
-        private Rect _windowRect = new Rect(14, 14, 540, 360);
+        private Rect _windowRect = new Rect(14, 14, 560, 410);
 
         public void Initialize(AdaptiveSimConfig config, ManualLogSource log)
         {
@@ -98,6 +120,11 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
             _jmVehiclesField = typeof(JobManager).GetField("vehicles", priv);
             _jmPilotsField = typeof(JobManager).GetField("pilots", priv);
             _jmShipsField = typeof(JobManager).GetField("ships", priv);
+
+            _prPhysicsSim = ProfilerRecorder.StartNew(ProfilerCategory.Physics, "Physics.Simulate");
+            _prFixedScripts = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "FixedUpdate.ScriptRunBehaviourFixedUpdate");
+            _prUpdateScripts = ProfilerRecorder.StartNew(ProfilerCategory.Scripts, "Update.ScriptRunBehaviourUpdate");
+            _prCameraRender = ProfilerRecorder.StartNew(ProfilerCategory.Render, "Camera.Render");
         }
 
         public void TickUpdate()
@@ -154,10 +181,24 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
             _sampleTimer += dt;
             _rbSampleTimer += dt;
 
+            long physNs = _prPhysicsSim.Valid ? _prPhysicsSim.LastValue : 0L;
+            long fixedNs = _prFixedScripts.Valid ? _prFixedScripts.LastValue : 0L;
+            long updateNs = _prUpdateScripts.Valid ? _prUpdateScripts.LastValue : 0L;
+            long renderNs = _prCameraRender.Valid ? _prCameraRender.LastValue : 0L;
+
+            _winPhysNs += physNs;
+            _winFixedNs += fixedNs;
+            _winUpdateNs += updateNs;
+            _winRenderNs += renderNs;
+
             if (_recording)
             {
                 _sessionFrames++;
                 _sessionFrameMs.Add(frameMs);
+                _sessPhysNs += physNs;
+                _sessFixedNs += fixedNs;
+                _sessUpdateNs += updateNs;
+                _sessRenderNs += renderNs;
             }
 
             if (_sampleTimer >= 1.0f)
@@ -171,6 +212,7 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
                 MethodProfiler.ResetWindow();
                 _windowFrames = 0;
                 _windowTimeSum = 0f;
+                _winPhysNs = _winFixedNs = _winUpdateNs = _winRenderNs = 0.0;
                 _sampleTimer = 0f;
             }
         }
@@ -181,6 +223,10 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
             {
                 StopRecording("Plugin unloaded / Game exit");
             }
+            if (_prPhysicsSim.Valid) _prPhysicsSim.Dispose();
+            if (_prFixedScripts.Valid) _prFixedScripts.Dispose();
+            if (_prUpdateScripts.Valid) _prUpdateScripts.Dispose();
+            if (_prCameraRender.Valid) _prCameraRender.Dispose();
         }
 
         private void SampleSceneCounts()
@@ -258,6 +304,12 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
             _hudAvgFrameMs = _windowFrames > 0 ? (_windowTimeSum * 1000f) / _windowFrames : 0f;
             _hudAvgFps = _hudAvgFrameMs > 0.001f ? 1000f / _hudAvgFrameMs : 0f;
 
+            double invWin = _windowFrames > 0 ? 1.0 / (_windowFrames * 1_000_000.0) : 0.0;
+            _hudPhysMs = (float)(_winPhysNs * invWin);
+            _hudFixedMs = (float)(_winFixedNs * invWin);
+            _hudUpdateMs = (float)(_winUpdateNs * invWin);
+            _hudRenderMs = (float)(_winRenderNs * invWin);
+
             // Compute rolling 1% low
             if (_rollingCount > 0)
             {
@@ -310,6 +362,7 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
             _sumWrecks = _maxWrecks = 0;
             _sumRbTotal = _maxRbTotal = 0;
             _sumRbSleeping = 0;
+            _sessPhysNs = _sessFixedNs = _sessUpdateNs = _sessRenderNs = 0.0;
             _recording = true;
 
             _log.LogInfo($"[Benchmark] Started {modeTag} recording -> {_csvPath}");
@@ -416,6 +469,13 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
                 sb.AppendLine($"Rigidbodies Sleeping: {_sumRbSleeping * inv:F1}");
                 sb.AppendLine();
             }
+            double invSess = _sessionFrames > 0 ? 1.0 / (_sessionFrames * 1_000_000.0) : 0.0;
+            sb.AppendLine("--- Unity Subsystem Breakdown (ProfilerRecorder) ---");
+            sb.AppendLine($"Physics.Simulate:     {_sessPhysNs * invSess:F3} ms/frame");
+            sb.AppendLine($"FixedUpdate Scripts:  {_sessFixedNs * invSess:F3} ms/frame");
+            sb.AppendLine($"Update Scripts:       {_sessUpdateNs * invSess:F3} ms/frame");
+            sb.AppendLine($"Camera.Render:        {_sessRenderNs * invSess:F3} ms/frame");
+            sb.AppendLine();
             sb.AppendLine("--- Profiled Method CPU Breakdown (Sorted Hottest First) ---");
             sb.AppendLine($"{"Method",-30} | {"ms/frame",9} | {"% frame",7} | {"us/call",9} | {"calls/f",7}");
             sb.AppendLine(new string('-', 74));
@@ -459,6 +519,7 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
             string rec = _recording ? $" [REC {Time.unscaledTime - _sessionStartTime:F0}s]" : " [IDLE]";
             GUILayout.Label($"Nuclear Option AdaptiveSim [{mode}]{rec}  (F9: UI | F10: Rec)", _labelStyle);
             GUILayout.Label($"FPS: {_hudAvgFps:F1}  |  1% Low: {_hudOnePercentLowFps:F1}  |  Frame: {_hudAvgFrameMs:F2} ms", _labelStyle);
+            GUILayout.Label($"Subsystems: PhysX {_hudPhysMs:F2} ms | Fixed {_hudFixedMs:F2} ms | Update {_hudUpdateMs:F2} ms | Render {_hudRenderMs:F2} ms", _labelStyle);
             GUILayout.Label(
                 $"Units: {_totalUnits} | AC: {_totalAircraft} (Local:{_localSimAircraft}, Simple:{_simplePhysicsAircraft}) | Msl: {_activeMissiles} | Veh: {_activeGroundVehicles} | Wreck: {_wreckCount}",
                 _labelStyle
