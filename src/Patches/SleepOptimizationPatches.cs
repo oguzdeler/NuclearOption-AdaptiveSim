@@ -18,26 +18,9 @@ namespace NuclearOption.AdaptiveSim.Patches
             _manager = manager;
             _config = config;
 
-            const BindingFlags any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-
-            try
-            {
-                var applyJobFields = typeof(GroundVehicle).GetMethod("ApplyJobFields", any);
-                if (applyJobFields != null)
-                {
-                    harmony.Patch(applyJobFields, prefix: new HarmonyMethod(typeof(SleepOptimizationPatches), nameof(GroundVehicleApplyJobFieldsPrefix)));
-                }
-                else
-                {
-                    log.LogWarning("[SleepOptimizationPatches] Could not find GroundVehicle.ApplyJobFields.");
-                }
-
-                log.LogInfo("[SleepOptimizationPatches] Automatic Rigidbody sleeping hooks applied.");
-            }
-            catch (Exception ex)
-            {
-                log.LogError($"[SleepOptimizationPatches] Failed to apply patches: {ex}");
-            }
+            // GroundVehicle sleeping postponed to avoid freezing distant AI vehicles;
+            // EnableAutomaticRigidbodySleeping will only handle disabled wreckage & debris when re-enabled.
+            log.LogInfo("[SleepOptimizationPatches] Wreckage/debris sleeping ready (GroundVehicle sleeping disabled).");
         }
 
         private static readonly AccessTools.FieldRef<GroundVehicle, NuclearOption.Jobs.PtrAllocation<NuclearOption.Jobs.GroundVehicleFields>> JobFieldsRef =

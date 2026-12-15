@@ -144,7 +144,6 @@ namespace NuclearOption.AdaptiveSim.Simulation
                 }
                 else if (u is Missile m)
                 {
-                    _combatGrid.AddHotspot(m.transform.position);
                     if (m.targetID.IsValid && UnitRegistry.TryGetUnit(m.targetID, out var mTarget) && mTarget != null)
                     {
                         _missileTargets.Add(mTarget.GetInstanceID());
@@ -270,26 +269,21 @@ namespace NuclearOption.AdaptiveSim.Simulation
                 return SimLevel.Reduced;
             }
 
-            if (u is Missile)
+            if (u is Missile m)
             {
+                if (m.timeSinceSpawn < 1.5f) return SimLevel.Full;
+                if (m.targetID.IsValid && UnitRegistry.TryGetUnit(m.targetID, out var mTarget) && mTarget != null)
+                {
+                    if ((mTarget.transform.position - pos).sqrMagnitude < 9000000f) return SimLevel.Full;
+                }
                 if (_playerGrid.IsNearAnyHotspot(pos, mslDist * hysteresis)) return SimLevel.Full;
-                if (_combatGrid.IsNearAnyHotspot(pos, LocalCombatHotspotRadius * hysteresis)) return SimLevel.Full;
                 return SimLevel.Reduced;
             }
 
-            if (u is GroundVehicle gv)
+            if (u is GroundVehicle)
             {
                 if (_playerGrid.IsNearAnyHotspot(pos, gvDist * hysteresis)) return SimLevel.Full;
                 if (_combatGrid.IsNearAnyHotspot(pos, LocalCombatHotspotRadius * hysteresis)) return SimLevel.Full;
-                if (_config.EnableAutomaticRigidbodySleeping.Value && gv.rb != null && !gv.rb.isKinematic
-                    && gv.rb.velocity.sqrMagnitude < 0.05f && gv.rb.angularVelocity.sqrMagnitude < 0.05f)
-                {
-                    ref var jobFieldsAlloc = ref GvJobFieldsRef(gv);
-                    if (!jobFieldsAlloc.IsCreated || Mathf.Abs(jobFieldsAlloc.Ref().inputs.throttle) < 0.05f)
-                    {
-                        return SimLevel.Sleeping;
-                    }
-                }
                 return SimLevel.Reduced;
             }
 
