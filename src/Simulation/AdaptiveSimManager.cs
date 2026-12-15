@@ -33,10 +33,19 @@ namespace NuclearOption.AdaptiveSim.Simulation
         private readonly List<int> _staleKeys = new List<int>(128);
         private readonly HashSet<int> _missileTargets = new HashSet<int>();
         private readonly HashSet<int> _weaponRangeHotUnits = new HashSet<int>();
-        private readonly List<Unit> _armedGroundSea = new List<Unit>(256);
+        private struct ArmedEntry
+        {
+            public int InstanceId;
+            public int HqId;
+            public Vector3 Pos;
+            public float MaxRange;
+        }
+
+        private readonly List<ArmedEntry> _armedGroundSea = new List<ArmedEntry>(256);
         private readonly Dictionary<int, float> _defMaxWeaponRange = new Dictionary<int, float>(128);
 
         private float _evalTimer;
+        private int _evalTickCount;
         private const float EvalIntervalSec = 0.25f;
         private const float MinDwellInL0Sec = 3.0f;
         private const float LocalCombatHotspotRadius = 2500f;
@@ -219,12 +228,19 @@ namespace NuclearOption.AdaptiveSim.Simulation
 
         private void EvaluateAllUnits()
         {
+            _evalTickCount++;
+            bool runWeaponRangeCheck = (_evalTickCount & 3) == 1; // every 1.0s
+            bool runDebrisSleep = (_evalTickCount & 7) == 2;      // every 2.0s
+
             _playerGrid.Clear();
             _cameraGrid.Clear();
             _combatGrid.Clear();
             _missileTargets.Clear();
-            _weaponRangeHotUnits.Clear();
-            _armedGroundSea.Clear();
+            if (runWeaponRangeCheck)
+            {
+                _weaponRangeHotUnits.Clear();
+                _armedGroundSea.Clear();
+            }
 
             // Freecam is only used for Aircraft awareness, NOT for ground/sea viewer checks
             if (SceneSingleton<CameraStateManager>.i != null)
@@ -250,33 +266,38 @@ namespace NuclearOption.AdaptiveSim.Simulation
                         _combatGrid.AddHotspot(mTarget.transform.position);
                     }
                 }
-                else if (u is GroundVehicle || u is Ship)
+                else if (runWeaponRangeCheck && (u is GroundVehicle || u is Ship) && u.NetworkHQ != null)
                 {
-                    if (u.NetworkHQ != null && GetMaxWeaponRange(u) > 2000f)
+                    float r = GetMaxWeaponRange(u);
+                    if (r > 2000f)
                     {
-                        _armedGroundSea.Add(u);
+                        _armedGroundSea.Add(new ArmedEntry
+                        {
+                            InstanceId = u.GetInstanceID(),
+                            HqId = u.NetworkHQ.GetInstanceID(),
+                            Pos = u.transform.position,
+                            MaxRange = r
+                        });
                     }
                 }
             }
 
-            // Case 1: Opposing ground/sea units carrying long-range weapons (e.g., AGM-48)
-            // expand each other's update range to the longest weapon range between them.
-            for (int i = 0; i < _armedGroundSea.Count; i++)
+            // Case 1: Opposing ground/sea units carrying long-range weapons (cached every 1.0s)
+            if (runWeaponRangeCheck)
             {
-                var a = _armedGroundSea[i];
-                float rangeA = GetMaxWeaponRange(a);
-                Vector3 posA = a.transform.position;
-                int idA = a.GetInstanceID();
-
-                for (int j = i + 1; j < _armedGroundSea.Count; j++)
+                for (int i = 0; i < _armedGroundSea.Count; i++)
                 {
-                    var b = _armedGroundSea[j];
-                    if (a.NetworkHQ == b.NetworkHQ) continue;
-                    float maxR = Mathf.Max(rangeA, GetMaxWeaponRange(b));
-                    if ((posA - b.transform.position).sqrMagnitude <= maxR * maxR)
+                    var a = _armedGroundSea[i];
+                    for (int j = i + 1; j < _armedGroundSea.Count; j++)
                     {
-                        _weaponRangeHotUnits.Add(idA);
-                        _weaponRangeHotUnits.Add(b.GetInstanceID());
+                        var b = _armedGroundSea[j];
+                        if (a.HqId == b.HqId) continue;
+                        float maxR = a.MaxRange > b.MaxRange ? a.MaxRange : b.MaxRange;
+                        if ((a.Pos - b.Pos).sqrMagnitude <= maxR * maxR)
+                        {
+                            _weaponRangeHotUnits.Add(a.InstanceId);
+                            _weaponRangeHotUnits.Add(b.InstanceId);
+                        }
                     }
                 }
             }
@@ -385,7 +406,7 @@ namespace NuclearOption.AdaptiveSim.Simulation
             CountL2 = l2;
             CountL3 = l3;
 
-            if (_config.EnableAutomaticRigidbodySleeping.Value)
+            if (_config.EnableAutomaticRigidbodySleeping.Value && runDebrisSleep)
             {
                 SleepDistantWreckageAndDebris(debrisDist);
             }
@@ -457,7 +478,7 @@ namespace NuclearOption.AdaptiveSim.Simulation
                 if (_combatGrid.IsNearAnyHotspot(pos, LocalCombatHotspotRadius * hysteresis)) return SimLevel.Full;
 
                 float speedKmh = gv.speed * 3.6f;
-                if (_config.EnableAutomaticRigidbodySleeping.Value && speedKmh <= _config.StationarySpeedThresholdKmh.Value)
+                if (_config.EnableAutomaticRigidbodySleeping.Value && gv.rb != null && gv.rb.isKinematic && speedKmh <= _config.StationarySpeedThresholdKmh.Value)
                 {
                     return SimLevel.Sleeping;
                 }
