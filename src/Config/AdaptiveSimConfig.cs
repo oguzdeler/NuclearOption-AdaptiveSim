@@ -258,7 +258,7 @@ namespace NuclearOption.AdaptiveSim.Config
             AutoRecordInMission = config.Bind(
                 "6. Diagnostics",
                 "AutoRecordInMission",
-                true,
+                false,
                 "Automatically record benchmark CSV and summary files whenever a mission is active."
             );
 
