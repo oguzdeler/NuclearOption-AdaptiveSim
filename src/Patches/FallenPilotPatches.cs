@@ -72,7 +72,8 @@ namespace NuclearOption.AdaptiveSim.Patches
 
         private static async UniTaskVoid ScheduleDespawn(PilotDismounted pilot, float delaySec)
         {
-            await UniTask.Delay(TimeSpan.FromSeconds(delaySec), ignoreTimeScale: false);
+            if (pilot == null) return;
+            await UniTask.Delay(TimeSpan.FromSeconds(delaySec), ignoreTimeScale: false, cancellationToken: pilot.destroyCancellationToken).SuppressCancellationThrow();
             if (pilot == null || pilot.gameObject == null) return;
             if (_capturedField != null && (bool)_capturedField.GetValue(pilot)) return;
             UnityEngine.Object.Destroy(pilot.gameObject);
@@ -148,6 +149,7 @@ namespace NuclearOption.AdaptiveSim.Patches
                     Unit closestUnit = null;
                     float closestDistSq = 500f * 500f;
                     Vector3 pilotPos = pilot.transform.position;
+                    gridSquares = BattlefieldGrid.GetGridSquaresInRange(pilot.transform.GlobalPosition(), 1000f);
 
                     for (int i = 0; i < gridSquares.Count; i++)
                     {

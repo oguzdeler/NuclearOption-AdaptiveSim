@@ -547,6 +547,7 @@ namespace NuclearOption.AdaptiveSim.Simulation
             }
             _tracked.Clear();
             TotalTracked = CountL0 = CountL1 = CountL2 = CountL3 = 0;
+            Patches.GroundSeaOptimizationPatches.ClearCache();
         }
 
         private void SleepDistantWreckageAndDebris(float debrisDist)

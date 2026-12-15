@@ -12,10 +12,14 @@ namespace NuclearOption.AdaptiveSim.Patches
     {
         private static AdaptiveSimManager _manager;
         private static AdaptiveSimConfig _config;
-        private static FieldInfo _pilotAircraftField;
-        private static FieldInfo _turretAttachedUnitField;
-        private static FieldInfo _turretTargetField;
-        private static FieldInfo _turretManualField;
+        private static readonly AccessTools.FieldRef<Pilot, Aircraft> PilotAircraftRef =
+            AccessTools.FieldRefAccess<Pilot, Aircraft>("aircraft");
+        private static readonly AccessTools.FieldRef<Turret, Unit> TurretAttachedUnitRef =
+            AccessTools.FieldRefAccess<Turret, Unit>("attachedUnit");
+        private static readonly AccessTools.FieldRef<Turret, Unit> TurretTargetRef =
+            AccessTools.FieldRefAccess<Turret, Unit>("target");
+        private static readonly AccessTools.FieldRef<Turret, bool> TurretManualRef =
+            AccessTools.FieldRefAccess<Turret, bool>("manual");
 
         public static void Apply(Harmony harmony, AdaptiveSimManager manager, AdaptiveSimConfig config, ManualLogSource log)
         {
@@ -23,10 +27,6 @@ namespace NuclearOption.AdaptiveSim.Patches
             _config = config;
 
             const BindingFlags any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-            _pilotAircraftField = typeof(Pilot).GetField("aircraft", any);
-            _turretAttachedUnitField = typeof(Turret).GetField("attachedUnit", any);
-            _turretTargetField = typeof(Turret).GetField("target", any);
-            _turretManualField = typeof(Turret).GetField("manual", any);
 
             try
             {
@@ -63,7 +63,7 @@ namespace NuclearOption.AdaptiveSim.Patches
             if (_manager == null || _config == null) return true;
             if (!_config.EnableAdaptiveSimulation.Value || !_config.EnableAiUpdateReduction.Value) return true;
 
-            var ac = _pilotAircraftField?.GetValue(__instance) as Aircraft;
+            var ac = PilotAircraftRef(__instance);
             if (ac == null || ac.Player != null || !ac.LocalSim) return true;
 
             var level = _manager.GetLevel(ac);
@@ -85,12 +85,12 @@ namespace NuclearOption.AdaptiveSim.Patches
             if (_manager == null || _config == null) return true;
             if (!_config.EnableAdaptiveSimulation.Value || !_config.EnableAiUpdateReduction.Value) return true;
 
-            if (_turretManualField != null && (bool)_turretManualField.GetValue(__instance)) return true;
+            if (TurretManualRef(__instance)) return true;
 
-            var target = _turretTargetField?.GetValue(__instance) as Unit;
+            var target = TurretTargetRef(__instance);
             if (target is Missile) return true; // Never throttle anti-missile defense turrets
 
-            var attachedUnit = _turretAttachedUnitField?.GetValue(__instance) as Unit;
+            var attachedUnit = TurretAttachedUnitRef(__instance);
             if (attachedUnit == null || !attachedUnit.LocalSim) return true;
 
             var level = _manager.GetLevel(attachedUnit);

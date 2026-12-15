@@ -15,7 +15,7 @@ namespace NuclearOption.AdaptiveSim.Patches
         private struct CachedVehiclePhysics
         {
             public float Timestamp;
-            public Vector3 VelocityDelta;
+            public float ForwardSpeedDelta;
             public float Speed;
             public float RadarAlt;
         }
@@ -24,6 +24,12 @@ namespace NuclearOption.AdaptiveSim.Patches
         private static AdaptiveSimConfig _config;
         private static readonly Dictionary<int, CachedVehiclePhysics> _sharedPhysicsCache = new Dictionary<int, CachedVehiclePhysics>(64);
         private static readonly Dictionary<int, Vector3> _preVelocity = new Dictionary<int, Vector3>(64);
+
+        public static void ClearCache()
+        {
+            _sharedPhysicsCache.Clear();
+            _preVelocity.Clear();
+        }
 
         public static void Apply(Harmony harmony, AdaptiveSimManager manager, AdaptiveSimConfig config, ManualLogSource log)
         {
@@ -96,9 +102,9 @@ namespace NuclearOption.AdaptiveSim.Patches
                 float now = Time.unscaledTime;
                 if (_sharedPhysicsCache.TryGetValue(defId, out var cached) && (now - cached.Timestamp) < 1.0f)
                 {
-                    if (__instance.rb != null && !__instance.rb.isKinematic)
+                    if (__instance.rb != null && !__instance.rb.isKinematic && cached.ForwardSpeedDelta != 0f)
                     {
-                        __instance.rb.AddForce(cached.VelocityDelta, ForceMode.VelocityChange);
+                        __instance.rb.AddForce(__instance.transform.forward * cached.ForwardSpeedDelta, ForceMode.VelocityChange);
                     }
                     __instance.speed = cached.Speed;
                     __instance.radarAlt = cached.RadarAlt;
@@ -127,7 +133,7 @@ namespace NuclearOption.AdaptiveSim.Patches
                 _sharedPhysicsCache[__instance.definition.GetInstanceID()] = new CachedVehiclePhysics
                 {
                     Timestamp = Time.unscaledTime,
-                    VelocityDelta = __instance.rb.velocity - preVel,
+                    ForwardSpeedDelta = Vector3.Dot(__instance.rb.velocity - preVel, __instance.transform.forward),
                     Speed = __instance.speed,
                     RadarAlt = __instance.radarAlt
                 };
