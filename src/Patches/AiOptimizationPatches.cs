@@ -96,7 +96,10 @@ namespace NuclearOption.AdaptiveSim.Patches
             var level = _manager.GetLevel(attachedUnit);
             if (level == SimLevel.Full) return true;
 
-            int divisor = _manager.GetUpdateDivisor(attachedUnit);
+            // Static/stationary units in L3 keep weapon systems active at Reduced rate
+            int divisor = level == SimLevel.Sleeping
+                ? _config.ReducedSimulationUpdateRate.Value
+                : _manager.GetUpdateDivisor(attachedUnit);
 
             return _manager.ShouldRunThisPhysicsTick(attachedUnit, divisor);
         }
