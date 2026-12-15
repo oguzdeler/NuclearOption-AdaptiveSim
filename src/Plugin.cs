@@ -2,6 +2,8 @@ using BepInEx;
 using HarmonyLib;
 using NuclearOption.AdaptiveSim.Config;
 using NuclearOption.AdaptiveSim.Diagnostics;
+using NuclearOption.AdaptiveSim.Patches;
+using NuclearOption.AdaptiveSim.Simulation;
 using UnityEngine;
 
 namespace NuclearOption.AdaptiveSim
@@ -11,10 +13,11 @@ namespace NuclearOption.AdaptiveSim
     {
         public const string PluginGuid = "com.nuclearoption.adaptivesim";
         public const string PluginName = "Nuclear Option Adaptive Simulation";
-        public const string PluginVersion = "0.1.0";
+        public const string PluginVersion = "0.2.0";
 
         public static Plugin Instance { get; private set; }
         public AdaptiveSimConfig SimConfig { get; private set; }
+        public AdaptiveSimManager SimManager { get; private set; }
         public BenchmarkDiagnostics Diagnostics { get; private set; }
 
         private Harmony _harmony;
@@ -33,14 +36,23 @@ namespace NuclearOption.AdaptiveSim
                 MethodProfiler.ApplyPatches(_harmony, Logger);
             }
 
+            SimManager = new AdaptiveSimManager(SimConfig, Logger);
+            WakeUpPatches.Apply(_harmony, SimManager, Logger);
+
             Diagnostics = new BenchmarkDiagnostics();
-            Diagnostics.Initialize(SimConfig, Logger);
+            Diagnostics.Initialize(SimConfig, SimManager, Logger);
 
             Logger.LogInfo($"Initialization complete. EnableAdaptiveSimulation={SimConfig.EnableAdaptiveSimulation.Value}. Telemetry outputs to BepInEx/telemetry/");
         }
 
+        private void FixedUpdate()
+        {
+            SimManager?.OnFixedUpdateTick();
+        }
+
         private void Update()
         {
+            SimManager?.Update();
             Diagnostics?.TickUpdate();
         }
 
