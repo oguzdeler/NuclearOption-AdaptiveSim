@@ -100,15 +100,15 @@ namespace NuclearOption.AdaptiveSim.Config
             EnableSimpleAircraftPhysicsLod = config.Bind(
                 "2. Level 1 - Reduced",
                 "EnableSimpleAircraftPhysicsLod",
-                true,
-                "Use Aircraft.SetSimplePhysics() for distant non-combat low-G AI aircraft."
+                false,
+                "Deprecated/unused: active aircraft physics are never modified so flight controls remain untouched."
             );
 
             EnableAiUpdateReduction = config.Bind(
                 "2. Level 1 - Reduced",
                 "EnableAIUpdateReduction",
                 true,
-                "Reduce Pilot_OnAeroInputsApplied and Turret FixedUpdate frequency for distant non-combat units."
+                "Reduce Turret FixedUpdate frequency for distant non-combat ground/sea/static units."
             );
 
             AircraftSimulationDistance = config.Bind(

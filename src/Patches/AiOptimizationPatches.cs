@@ -12,8 +12,6 @@ namespace NuclearOption.AdaptiveSim.Patches
     {
         private static AdaptiveSimManager _manager;
         private static AdaptiveSimConfig _config;
-        private static readonly AccessTools.FieldRef<Pilot, Aircraft> PilotAircraftRef =
-            AccessTools.FieldRefAccess<Pilot, Aircraft>("aircraft");
         private static readonly AccessTools.FieldRef<Turret, Unit> TurretAttachedUnitRef =
             AccessTools.FieldRefAccess<Turret, Unit>("attachedUnit");
         private static readonly AccessTools.FieldRef<Turret, Unit> TurretTargetRef =
@@ -30,16 +28,6 @@ namespace NuclearOption.AdaptiveSim.Patches
 
             try
             {
-                var pilotMethod = typeof(Pilot).GetMethod("Pilot_OnAeroInputsApplied", any);
-                if (pilotMethod != null)
-                {
-                    harmony.Patch(pilotMethod, prefix: new HarmonyMethod(typeof(AiOptimizationPatches), nameof(PilotAeroInputsPrefix)));
-                }
-                else
-                {
-                    log.LogWarning("[AiOptimizationPatches] Could not find Pilot.Pilot_OnAeroInputsApplied.");
-                }
-
                 var turretMethod = typeof(Turret).GetMethod("FixedUpdate", any);
                 if (turretMethod != null)
                 {
@@ -50,34 +38,12 @@ namespace NuclearOption.AdaptiveSim.Patches
                     log.LogWarning("[AiOptimizationPatches] Could not find Turret.FixedUpdate.");
                 }
 
-                log.LogInfo("[AiOptimizationPatches] AI & Turret tick-slicing hooks applied.");
+                log.LogInfo("[AiOptimizationPatches] Turret tick-slicing hook applied (aircraft pilot inputs untouched).");
             }
             catch (Exception ex)
             {
                 log.LogError($"[AiOptimizationPatches] Failed to apply patches: {ex}");
             }
-        }
-
-        private static bool PilotAeroInputsPrefix(Pilot __instance, ref PartResult __result)
-        {
-            if (_manager == null || _config == null) return true;
-            if (!_config.EnableAdaptiveSimulation.Value || !_config.EnableAiUpdateReduction.Value) return true;
-
-            var ac = PilotAircraftRef(__instance);
-            if (ac == null || ac.Player != null || !ac.LocalSim) return true;
-
-            var level = _manager.GetLevel(ac);
-            if (level == SimLevel.Full) return true;
-
-            int divisor = _manager.GetUpdateDivisor(ac);
-
-            if (_manager.ShouldRunThisPhysicsTick(ac, divisor))
-            {
-                return true;
-            }
-
-            __result = PartResult.None;
-            return false;
         }
 
         private static bool TurretFixedUpdatePrefix(Turret __instance)
@@ -91,7 +57,7 @@ namespace NuclearOption.AdaptiveSim.Patches
             if (target is Missile) return true; // Never throttle anti-missile defense turrets
 
             var attachedUnit = TurretAttachedUnitRef(__instance);
-            if (attachedUnit == null || !attachedUnit.LocalSim) return true;
+            if (attachedUnit == null || !attachedUnit.LocalSim || attachedUnit is Aircraft) return true;
 
             var level = _manager.GetLevel(attachedUnit);
             if (level == SimLevel.Full) return true;

@@ -15,8 +15,8 @@ A **BepInEx 5** plugin for **Nuclear Option** (Unity Mono) that reduces CPU phys
 <details>
 <summary><strong>Levels (Level 0 – Level 3)</strong></summary>
 
-- **Level 0 – Full Simulation:** Player-controlled aircraft, missiles/projectiles, high-G or low-altitude aircraft, units near players, and units in active combat, targeted by missiles, repaired, or inside an explosion/shockwave blast radius. Opposing ground/sea units with long-range weapons (e.g., AGM-48) wake each other when within their longest weapon range.
-- **Level 1 – Reduced Simulation:** Distant non-combat aircraft (`Aircraft.SetSimplePhysics()` + reduced AI pilot rate) and damaged ground/sea units outside immediate danger (exempt from shared caching so they can still blow up or sink).
+- **Level 0 – Full Simulation:** All active aircraft (player and AI, keeping flight physics and controls completely untouched), missiles/projectiles, units near players, and units in active combat, targeted by missiles, repaired, or inside an explosion/shockwave blast radius. Opposing ground/sea units with long-range weapons (e.g., AGM-48) wake each other when within their longest weapon range.
+- **Level 1 – Reduced Simulation:** Damaged ground/sea units outside immediate danger (exempt from shared caching so they can still blow up or sink).
 - **Level 2 – Minimal Simulation:** Distant, undamaged, non-combat ground vehicles and ships (freecamera excluded from ground/sea viewer checks). Update frequency scales with speed (`km/h`), and undamaged units of the same type can reuse recent physics outcomes.
 - **Level 3 – Sleeping:** Static buildings, ground radar installations, stationary kinematic vehicles, and settled distant wreckage/debris. Rigidbodies sleep while weapon turrets and radars stay active.
 

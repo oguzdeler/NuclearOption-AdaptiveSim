@@ -443,16 +443,10 @@ namespace NuclearOption.AdaptiveSim.Simulation
             Vector3 pos = u.transform.position;
             float hysteresis = state.Level == SimLevel.Full ? 1.15f : 1.0f;
 
-            // Air units: kept updated regularly (L0 near player/camera/combat, L1 when distant & non-combat)
-            if (u is Aircraft ac)
+            // Air units: never touch aircraft physics or flight controls
+            if (u is Aircraft)
             {
-                if (inDangerOrCombat) return SimLevel.Full;
-                if (ac.Player != null || GameManager.IsLocalAircraft(ac)) return SimLevel.Full;
-                if (ac.gForce >= 2f || ac.radarAlt < 120f) return SimLevel.Full;
-                if (_playerGrid.IsNearAnyHotspot(pos, acDist * hysteresis)) return SimLevel.Full;
-                if (_cameraGrid.IsNearAnyHotspot(pos, acDist * hysteresis)) return SimLevel.Full;
-                if (_combatGrid.IsNearAnyHotspot(pos, LocalCombatHotspotRadius * hysteresis)) return SimLevel.Full;
-                return SimLevel.Reduced;
+                return SimLevel.Full;
             }
 
             // Case 4: Damaged units not in immediate danger -> L1 Reduced (own calculations, can blow up/sink)
@@ -510,7 +504,7 @@ namespace NuclearOption.AdaptiveSim.Simulation
                 _log.LogInfo($"[AdaptiveSim] {state.Unit?.name} ({state.Unit?.GetType().Name}): {oldLevel} -> {newLevel}");
             }
 
-            if (state.Unit != null && state.Unit.rb != null && !state.Unit.rb.isKinematic)
+            if (state.Unit != null && state.Unit.rb != null && !state.Unit.rb.isKinematic && !(state.Unit is Aircraft && !state.Unit.disabled))
             {
                 if (newLevel == SimLevel.Sleeping && !state.Unit.rb.IsSleeping())
                 {
@@ -519,18 +513,6 @@ namespace NuclearOption.AdaptiveSim.Simulation
                 else if (newLevel < SimLevel.Sleeping && oldLevel == SimLevel.Sleeping && state.Unit.rb.IsSleeping())
                 {
                     state.Unit.rb.WakeUp();
-                }
-            }
-
-            if (_config.EnableSimpleAircraftPhysicsLod.Value && state.Unit is Aircraft ac && ac.LocalSim && !ac.disabled && ac.Player == null)
-            {
-                if (newLevel >= SimLevel.Reduced && !ac.simplePhysics)
-                {
-                    ac.SetSimplePhysics();
-                }
-                else if (newLevel == SimLevel.Full && ac.simplePhysics)
-                {
-                    ac.SetComplexPhysics();
                 }
             }
         }
