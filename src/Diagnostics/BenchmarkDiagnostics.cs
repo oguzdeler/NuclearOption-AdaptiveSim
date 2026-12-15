@@ -12,11 +12,12 @@ using UnityEngine;
 
 namespace NuclearOption.AdaptiveSim.Diagnostics
 {
-    public sealed class BenchmarkDiagnostics : MonoBehaviour
+    public sealed class BenchmarkDiagnostics
     {
         private AdaptiveSimConfig _config;
         private ManualLogSource _log;
         private bool _overlayVisible;
+        private bool _loggedFirstUpdate;
 
         // Frame time tracking (1-second rolling window for HUD + full session list for 1% lows)
         private const int RollingCapacity = 300;
@@ -82,7 +83,7 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
         private readonly MethodStatsSnapshot[] _sortedMethods = new MethodStatsSnapshot[(int)ProfiledMethod.Count];
         private GUIStyle _boxStyle;
         private GUIStyle _labelStyle;
-        private Rect _windowRect = new Rect(14, 14, 520, 480);
+        private Rect _windowRect = new Rect(14, 14, 540, 360);
 
         public void Initialize(AdaptiveSimConfig config, ManualLogSource log)
         {
@@ -99,9 +100,15 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
             _jmShipsField = typeof(JobManager).GetField("ships", priv);
         }
 
-        private void Update()
+        public void TickUpdate()
         {
             if (_config == null) return;
+
+            if (!_loggedFirstUpdate)
+            {
+                _loggedFirstUpdate = true;
+                _log.LogInfo($"[BenchmarkDiagnostics] Update loop active. OverlayVisible={_overlayVisible}, AutoRecordInMission={_config.AutoRecordInMission.Value}");
+            }
 
             if (Input.GetKeyDown(_config.ToggleOverlayKey.Value))
             {
@@ -168,7 +175,7 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
             }
         }
 
-        private void OnDestroy()
+        public void Shutdown()
         {
             if (_recording)
             {
@@ -423,25 +430,33 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
             File.WriteAllText(_summaryPath, sb.ToString(), Encoding.UTF8);
         }
 
-        private void OnGUI()
+        public void DrawGUI()
         {
-            if (!_overlayVisible) return;
-
             if (_boxStyle == null)
             {
                 _boxStyle = new GUIStyle(GUI.skin.box);
-                _boxStyle.normal.background = MakeTex(2, 2, new Color(0.05f, 0.07f, 0.1f, 0.82f));
+                _boxStyle.normal.background = MakeTex(2, 2, new Color(0.05f, 0.07f, 0.1f, 0.85f));
                 _labelStyle = new GUIStyle(GUI.skin.label)
                 {
-                    fontSize = 12,
+                    fontSize = 13,
                     richText = false
                 };
                 _labelStyle.normal.textColor = Color.white;
             }
 
+            if (!_overlayVisible)
+            {
+                if (_recording)
+                {
+                    float elapsed = Time.unscaledTime - _sessionStartTime;
+                    GUI.Box(new Rect(14, 14, 290, 26), $"AdaptiveSim [REC {elapsed:F0}s] (F9: Overlay | F10: Stop)", _boxStyle);
+                }
+                return;
+            }
+
             GUILayout.BeginArea(_windowRect, _boxStyle);
             string mode = _config.EnableAdaptiveSimulation.Value ? "ADAPTIVE ON" : "BASELINE (VANILLA)";
-            string rec = _recording ? " [REC]" : "";
+            string rec = _recording ? $" [REC {Time.unscaledTime - _sessionStartTime:F0}s]" : " [IDLE]";
             GUILayout.Label($"Nuclear Option AdaptiveSim [{mode}]{rec}  (F9: UI | F10: Rec)", _labelStyle);
             GUILayout.Label($"FPS: {_hudAvgFps:F1}  |  1% Low: {_hudOnePercentLowFps:F1}  |  Frame: {_hudAvgFrameMs:F2} ms", _labelStyle);
             GUILayout.Label(

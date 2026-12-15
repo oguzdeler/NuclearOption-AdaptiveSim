@@ -33,16 +33,25 @@ namespace NuclearOption.AdaptiveSim
                 MethodProfiler.ApplyPatches(_harmony, Logger);
             }
 
-            var hostGo = new GameObject("AdaptiveSim_Diagnostics");
-            DontDestroyOnLoad(hostGo);
-            Diagnostics = hostGo.AddComponent<BenchmarkDiagnostics>();
+            Diagnostics = new BenchmarkDiagnostics();
             Diagnostics.Initialize(SimConfig, Logger);
 
             Logger.LogInfo($"Initialization complete. EnableAdaptiveSimulation={SimConfig.EnableAdaptiveSimulation.Value}. Telemetry outputs to BepInEx/telemetry/");
         }
 
+        private void Update()
+        {
+            Diagnostics?.TickUpdate();
+        }
+
+        private void OnGUI()
+        {
+            Diagnostics?.DrawGUI();
+        }
+
         private void OnDestroy()
         {
+            Diagnostics?.Shutdown();
             _harmony?.UnpatchSelf();
         }
     }
