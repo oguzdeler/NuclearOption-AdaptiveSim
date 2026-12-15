@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Reflection;
 using BepInEx.Logging;
 using NuclearOption.AdaptiveSim.Config;
 using NuclearOption.AdaptiveSim.Diagnostics;
@@ -12,8 +13,12 @@ namespace NuclearOption.AdaptiveSim.Simulation
         public Unit Unit;
         public SimLevel Level;
         public float LastCombatTime;
+        public float LastBlastTime;
+        public float LastRepairTime;
         public float LastTransitionTime;
         public bool IsTargetedByMissile;
+        public bool HasTakenDamage;
+        public int SpeedDivisor;
     }
 
     public sealed class AdaptiveSimManager
@@ -22,24 +27,25 @@ namespace NuclearOption.AdaptiveSim.Simulation
         private readonly ManualLogSource _log;
         private readonly SpatialGrid _playerGrid = new SpatialGrid(2500f);
         private readonly SpatialGrid _combatGrid = new SpatialGrid(2000f);
+        private readonly SpatialGrid _cameraGrid = new SpatialGrid(2500f);
 
         private readonly Dictionary<int, TrackedUnitState> _tracked = new Dictionary<int, TrackedUnitState>(1024);
         private readonly List<int> _staleKeys = new List<int>(128);
         private readonly HashSet<int> _missileTargets = new HashSet<int>();
+        private readonly HashSet<int> _weaponRangeHotUnits = new HashSet<int>();
+        private readonly List<Unit> _armedGroundSea = new List<Unit>(256);
+        private readonly Dictionary<int, float> _defMaxWeaponRange = new Dictionary<int, float>(128);
 
         private float _evalTimer;
         private const float EvalIntervalSec = 0.25f;
-        private const float CombatWakeCooldownSec = 10f;
         private const float MinDwellInL0Sec = 3.0f;
         private const float LocalCombatHotspotRadius = 2500f;
         private const int MaxAircraftPhysicsLodTransitionsPerTick = 2;
 
-        private static readonly System.Reflection.FieldInfo WreckDebrisRbField =
-            typeof(Wreckage).GetField("debrisRB", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        private static readonly System.Reflection.FieldInfo DebrisListField =
-            typeof(DebrisManager).GetField("debrisObjects", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
-        private static readonly HarmonyLib.AccessTools.FieldRef<GroundVehicle, NuclearOption.Jobs.PtrAllocation<NuclearOption.Jobs.GroundVehicleFields>> GvJobFieldsRef =
-            HarmonyLib.AccessTools.FieldRefAccess<GroundVehicle, NuclearOption.Jobs.PtrAllocation<NuclearOption.Jobs.GroundVehicleFields>>("JobFields");
+        private static readonly FieldInfo WreckDebrisRbField =
+            typeof(Wreckage).GetField("debrisRB", BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly FieldInfo DebrisListField =
+            typeof(DebrisManager).GetField("debrisObjects", BindingFlags.NonPublic | BindingFlags.Static);
 
         // Diagnostics counters
         public int TotalTracked { get; private set; }
@@ -61,13 +67,14 @@ namespace NuclearOption.AdaptiveSim.Simulation
             PhysicsTick++;
         }
 
-        public void NotifyCombatEvent(Unit unit)
+        public void NotifyCombatEvent(Unit unit, bool damaged = false)
         {
             if (unit == null) return;
             int id = unit.GetInstanceID();
             if (_tracked.TryGetValue(id, out var state))
             {
                 state.LastCombatTime = Time.unscaledTime;
+                if (damaged) state.HasTakenDamage = true;
                 if (state.Level != SimLevel.Full)
                 {
                     TransitionUnit(state, SimLevel.Full);
@@ -75,12 +82,37 @@ namespace NuclearOption.AdaptiveSim.Simulation
             }
         }
 
-        public void WakeSleepingUnit(Unit unit)
+        public void NotifyRepairEvent(Unit unit)
         {
             if (unit == null) return;
-            if (_tracked.TryGetValue(unit.GetInstanceID(), out var state) && state.Level == SimLevel.Sleeping)
+            int id = unit.GetInstanceID();
+            if (_tracked.TryGetValue(id, out var state))
             {
-                TransitionUnit(state, SimLevel.Reduced);
+                state.LastRepairTime = Time.unscaledTime;
+                state.HasTakenDamage = false;
+                if (state.Level != SimLevel.Full)
+                {
+                    TransitionUnit(state, SimLevel.Full);
+                }
+            }
+        }
+
+        public void NotifyBlastZone(Vector3 origin, float radius)
+        {
+            float rSq = radius * radius;
+            float now = Time.unscaledTime;
+            foreach (var kvp in _tracked)
+            {
+                var state = kvp.Value;
+                if (state.Unit == null) continue;
+                if ((state.Unit.transform.position - origin).sqrMagnitude <= rSq)
+                {
+                    state.LastBlastTime = now;
+                    if (state.Level != SimLevel.Full)
+                    {
+                        TransitionUnit(state, SimLevel.Full);
+                    }
+                }
             }
         }
 
@@ -94,9 +126,39 @@ namespace NuclearOption.AdaptiveSim.Simulation
             return SimLevel.Full;
         }
 
+        public TrackedUnitState GetState(Unit unit)
+        {
+            if (unit == null) return null;
+            _tracked.TryGetValue(unit.GetInstanceID(), out var state);
+            return state;
+        }
+
+        public int GetUpdateDivisor(Unit unit)
+        {
+            if (unit == null || !_config.EnableAdaptiveSimulation.Value) return 1;
+            if (!_tracked.TryGetValue(unit.GetInstanceID(), out var state)) return 1;
+
+            switch (state.Level)
+            {
+                case SimLevel.Full:
+                    return 1;
+                case SimLevel.Reduced:
+                    return state.HasTakenDamage
+                        ? _config.DamagedUnitUpdateDivisor.Value
+                        : _config.ReducedSimulationUpdateRate.Value;
+                case SimLevel.Minimal:
+                    return state.SpeedDivisor > 1 ? state.SpeedDivisor : _config.MinMovingUpdateDivisor.Value;
+                case SimLevel.Sleeping:
+                    return int.MaxValue;
+                default:
+                    return 1;
+            }
+        }
+
         public bool ShouldRunThisPhysicsTick(Unit unit, int divisor)
         {
             if (divisor <= 1 || unit == null) return true;
+            if (divisor == int.MaxValue) return false;
             return ((PhysicsTick + (unit.GetInstanceID() & 0xFF)) % divisor) == 0;
         }
 
@@ -120,16 +182,54 @@ namespace NuclearOption.AdaptiveSim.Simulation
             MethodProfiler.Record(ProfiledMethod.AdaptiveSimManager_Update, Stopwatch.GetTimestamp() - t0);
         }
 
+        private float GetMaxWeaponRange(Unit u)
+        {
+            if (u.definition == null) return 0f;
+            int defId = u.definition.GetInstanceID();
+            if (_defMaxWeaponRange.TryGetValue(defId, out float cached)) return cached;
+
+            float maxR = 0f;
+            if (u.weaponStations != null)
+            {
+                for (int i = 0; i < u.weaponStations.Count; i++)
+                {
+                    var ws = u.weaponStations[i];
+                    if (ws?.WeaponInfo != null && ws.WeaponInfo.targetRequirements.maxRange > maxR)
+                    {
+                        maxR = ws.WeaponInfo.targetRequirements.maxRange;
+                    }
+                }
+            }
+            _defMaxWeaponRange[defId] = maxR;
+            return maxR;
+        }
+
+        private int ComputeSpeedDivisor(float speedMps)
+        {
+            float kmh = speedMps * 3.6f;
+            int minDiv = _config.MinMovingUpdateDivisor.Value;
+            int maxDiv = _config.MaxMovingUpdateDivisor.Value;
+            if (maxDiv < minDiv) maxDiv = minDiv;
+
+            if (kmh >= 45f) return minDiv;
+            if (kmh <= 15f) return maxDiv;
+            float t = (kmh - 15f) / 30f;
+            return Mathf.Clamp(Mathf.RoundToInt(Mathf.Lerp(maxDiv, minDiv, t)), minDiv, maxDiv);
+        }
+
         private void EvaluateAllUnits()
         {
             _playerGrid.Clear();
+            _cameraGrid.Clear();
             _combatGrid.Clear();
             _missileTargets.Clear();
+            _weaponRangeHotUnits.Clear();
+            _armedGroundSea.Clear();
 
-            // 1. Player/Camera grid uses full configured distances; Combat grid uses tight 2.5km radius
+            // Freecam is only used for Aircraft awareness, NOT for ground/sea viewer checks
             if (SceneSingleton<CameraStateManager>.i != null)
             {
-                _playerGrid.AddHotspot(SceneSingleton<CameraStateManager>.i.transform.position);
+                _cameraGrid.AddHotspot(SceneSingleton<CameraStateManager>.i.transform.position);
             }
 
             var allUnits = UnitRegistry.allUnits;
@@ -138,7 +238,7 @@ namespace NuclearOption.AdaptiveSim.Simulation
                 var u = allUnits[i];
                 if (u == null || u.disabled) continue;
 
-                if (u is Aircraft ac && ac.Player != null)
+                if (u is Aircraft ac && (ac.Player != null || GameManager.IsLocalAircraft(ac)))
                 {
                     _playerGrid.AddHotspot(ac.transform.position);
                 }
@@ -150,18 +250,47 @@ namespace NuclearOption.AdaptiveSim.Simulation
                         _combatGrid.AddHotspot(mTarget.transform.position);
                     }
                 }
+                else if (u is GroundVehicle || u is Ship)
+                {
+                    if (u.NetworkHQ != null && GetMaxWeaponRange(u) > 2000f)
+                    {
+                        _armedGroundSea.Add(u);
+                    }
+                }
+            }
+
+            // Case 1: Opposing ground/sea units carrying long-range weapons (e.g., AGM-48)
+            // expand each other's update range to the longest weapon range between them.
+            for (int i = 0; i < _armedGroundSea.Count; i++)
+            {
+                var a = _armedGroundSea[i];
+                float rangeA = GetMaxWeaponRange(a);
+                Vector3 posA = a.transform.position;
+                int idA = a.GetInstanceID();
+
+                for (int j = i + 1; j < _armedGroundSea.Count; j++)
+                {
+                    var b = _armedGroundSea[j];
+                    if (a.NetworkHQ == b.NetworkHQ) continue;
+                    float maxR = Mathf.Max(rangeA, GetMaxWeaponRange(b));
+                    if ((posA - b.transform.position).sqrMagnitude <= maxR * maxR)
+                    {
+                        _weaponRangeHotUnits.Add(idA);
+                        _weaponRangeHotUnits.Add(b.GetInstanceID());
+                    }
+                }
             }
 
             float now = Time.unscaledTime;
+            bool inMatchStartGrace = Time.timeSinceLevelLoad < _config.MatchStartGracePeriodSec.Value;
             float acDist = _config.AircraftSimulationDistance.Value;
             float gvDist = _config.GroundVehicleSimulationDistance.Value;
-            float mslDist = _config.MissileSimulationDistance.Value;
+            float shipDist = _config.ShipSimulationDistance.Value;
             float debrisDist = _config.DebrisSimulationDistance.Value;
 
             int l0 = 0, l1 = 0, l2 = 0, l3 = 0;
             int acPhysLodBudget = MaxAircraftPhysicsLodTransitionsPerTick;
 
-            // 2. Evaluate each unit against player & combat grids
             for (int i = 0; i < allUnits.Count; i++)
             {
                 var u = allUnits[i];
@@ -175,13 +304,37 @@ namespace NuclearOption.AdaptiveSim.Simulation
                         Unit = u,
                         Level = SimLevel.Full,
                         LastCombatTime = -100f,
-                        LastTransitionTime = now
+                        LastBlastTime = -100f,
+                        LastRepairTime = -100f,
+                        LastTransitionTime = now,
+                        SpeedDivisor = 1
                     };
                     _tracked[id] = state;
                 }
 
                 state.IsTargetedByMissile = _missileTargets.Contains(id);
-                SimLevel desired = ComputeDesiredLevel(u, state, now, acDist, gvDist, mslDist, debrisDist);
+                if (u is Building bld && bld.needsRepair)
+                {
+                    state.HasTakenDamage = true;
+                }
+
+                SimLevel desired = inMatchStartGrace
+                    ? SimLevel.Full
+                    : ComputeDesiredLevel(u, state, now, acDist, gvDist, shipDist, debrisDist);
+
+                if (desired == SimLevel.Minimal)
+                {
+                    state.SpeedDivisor = ComputeSpeedDivisor(u.speed);
+                }
+                else if (desired == SimLevel.Reduced && state.HasTakenDamage)
+                {
+                    state.SpeedDivisor = _config.DamagedUnitUpdateDivisor.Value;
+                }
+                else
+                {
+                    state.SpeedDivisor = 1;
+                }
+
                 if (desired != state.Level)
                 {
                     bool demoting = desired > state.Level;
@@ -212,7 +365,7 @@ namespace NuclearOption.AdaptiveSim.Simulation
                 }
             }
 
-            // 3. Prune destroyed units
+            // Prune destroyed units
             _staleKeys.Clear();
             foreach (var kvp in _tracked)
             {
@@ -238,9 +391,14 @@ namespace NuclearOption.AdaptiveSim.Simulation
             }
         }
 
-        private SimLevel ComputeDesiredLevel(Unit u, TrackedUnitState state, float now, float acDist, float gvDist, float mslDist, float debrisDist)
+        private SimLevel ComputeDesiredLevel(Unit u, TrackedUnitState state, float now, float acDist, float gvDist, float shipDist, float debrisDist)
         {
             if (!u.LocalSim) return SimLevel.Full;
+
+            // Missiles & projectiles always run Full Simulation
+            if (u is Missile) return SimLevel.Full;
+
+            // Wreckage / disabled units -> L3 Sleeping when settled & distant
             if (u.disabled)
             {
                 if (_config.EnableAutomaticRigidbodySleeping.Value && u.rb != null && !u.rb.isKinematic
@@ -254,37 +412,66 @@ namespace NuclearOption.AdaptiveSim.Simulation
                 }
                 return SimLevel.Full;
             }
-            if (state.IsTargetedByMissile) return SimLevel.Full;
-            if (now - state.LastCombatTime < CombatWakeCooldownSec) return SimLevel.Full;
+
+            float cooldown = _config.CombatWakeCooldownSec.Value;
+            bool inDangerOrCombat = state.IsTargetedByMissile
+                || (now - state.LastCombatTime < cooldown)
+                || (now - state.LastBlastTime < cooldown)
+                || (now - state.LastRepairTime < cooldown);
 
             Vector3 pos = u.transform.position;
             float hysteresis = state.Level == SimLevel.Full ? 1.15f : 1.0f;
 
+            // Air units: kept updated regularly (L0 near player/camera/combat, L1 when distant & non-combat)
             if (u is Aircraft ac)
             {
+                if (inDangerOrCombat) return SimLevel.Full;
                 if (ac.Player != null || GameManager.IsLocalAircraft(ac)) return SimLevel.Full;
                 if (ac.gForce >= 2f || ac.radarAlt < 120f) return SimLevel.Full;
                 if (_playerGrid.IsNearAnyHotspot(pos, acDist * hysteresis)) return SimLevel.Full;
+                if (_cameraGrid.IsNearAnyHotspot(pos, acDist * hysteresis)) return SimLevel.Full;
                 if (_combatGrid.IsNearAnyHotspot(pos, LocalCombatHotspotRadius * hysteresis)) return SimLevel.Full;
                 return SimLevel.Reduced;
             }
 
-            if (u is Missile m)
+            // Case 4: Damaged units not in immediate danger -> L1 Reduced (own calculations, can blow up/sink)
+            if (state.HasTakenDamage && !inDangerOrCombat)
             {
-                if (m.timeSinceSpawn < 1.5f) return SimLevel.Full;
-                if (m.targetID.IsValid && UnitRegistry.TryGetUnit(m.targetID, out var mTarget) && mTarget != null)
-                {
-                    if ((mTarget.transform.position - pos).sqrMagnitude < 9000000f) return SimLevel.Full;
-                }
-                if (_playerGrid.IsNearAnyHotspot(pos, mslDist * hysteresis)) return SimLevel.Full;
                 return SimLevel.Reduced;
             }
 
-            if (u is GroundVehicle)
+            if (inDangerOrCombat) return SimLevel.Full;
+
+            // Static units (Buildings & ground radar installations - Case 2):
+            // Never update full physics unless match start, repaired, targeted, or blast/shockwave.
+            if (u is Building)
             {
+                return _config.EnableAutomaticRigidbodySleeping.Value ? SimLevel.Sleeping : SimLevel.Full;
+            }
+
+            // Ground & Sea units: freecamera is NOT included in _playerGrid
+            if (u is GroundVehicle gv)
+            {
+                if (_weaponRangeHotUnits.Contains(gv.GetInstanceID())) return SimLevel.Full;
                 if (_playerGrid.IsNearAnyHotspot(pos, gvDist * hysteresis)) return SimLevel.Full;
                 if (_combatGrid.IsNearAnyHotspot(pos, LocalCombatHotspotRadius * hysteresis)) return SimLevel.Full;
-                return SimLevel.Reduced;
+
+                float speedKmh = gv.speed * 3.6f;
+                if (_config.EnableAutomaticRigidbodySleeping.Value && speedKmh <= _config.StationarySpeedThresholdKmh.Value)
+                {
+                    return SimLevel.Sleeping;
+                }
+                return _config.EnableSpeedScaledGroundSeaUpdates.Value ? SimLevel.Minimal : SimLevel.Reduced;
+            }
+
+            if (u is Ship ship)
+            {
+                if (_weaponRangeHotUnits.Contains(ship.GetInstanceID())) return SimLevel.Full;
+                if (_playerGrid.IsNearAnyHotspot(pos, shipDist * hysteresis)) return SimLevel.Full;
+                if (_combatGrid.IsNearAnyHotspot(pos, LocalCombatHotspotRadius * hysteresis)) return SimLevel.Full;
+
+                // Case 3: Ships carrying radars when not targeted/damaged use placeholder/minimal physics
+                return _config.EnableSpeedScaledGroundSeaUpdates.Value ? SimLevel.Minimal : SimLevel.Reduced;
             }
 
             return SimLevel.Full;

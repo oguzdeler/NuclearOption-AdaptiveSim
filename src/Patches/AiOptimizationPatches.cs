@@ -69,9 +69,7 @@ namespace NuclearOption.AdaptiveSim.Patches
             var level = _manager.GetLevel(ac);
             if (level == SimLevel.Full) return true;
 
-            int divisor = level == SimLevel.Reduced
-                ? _config.ReducedSimulationUpdateRate.Value
-                : _config.MinimalSimulationUpdateRate.Value;
+            int divisor = _manager.GetUpdateDivisor(ac);
 
             if (_manager.ShouldRunThisPhysicsTick(ac, divisor))
             {
@@ -98,9 +96,7 @@ namespace NuclearOption.AdaptiveSim.Patches
             var level = _manager.GetLevel(attachedUnit);
             if (level == SimLevel.Full) return true;
 
-            int divisor = level == SimLevel.Reduced
-                ? _config.ReducedSimulationUpdateRate.Value
-                : _config.MinimalSimulationUpdateRate.Value;
+            int divisor = _manager.GetUpdateDivisor(attachedUnit);
 
             return _manager.ShouldRunThisPhysicsTick(attachedUnit, divisor);
         }

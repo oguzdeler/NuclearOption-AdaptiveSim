@@ -37,10 +37,10 @@ namespace NuclearOption.AdaptiveSim
             }
 
             SimManager = new AdaptiveSimManager(SimConfig, Logger);
-            WakeUpPatches.Apply(_harmony, SimManager, Logger);
+            WakeUpPatches.Apply(_harmony, SimManager, SimConfig, Logger);
             AiOptimizationPatches.Apply(_harmony, SimManager, SimConfig, Logger);
-            SleepOptimizationPatches.Apply(_harmony, SimManager, SimConfig, Logger);
-            ProjectileOptimizationPatches.Apply(_harmony, SimManager, SimConfig, Logger);
+            GroundSeaOptimizationPatches.Apply(_harmony, SimManager, SimConfig, Logger);
+            FallenPilotPatches.Apply(_harmony, SimConfig, Logger);
 
             Diagnostics = new BenchmarkDiagnostics();
             Diagnostics.Initialize(SimConfig, SimManager, Logger);

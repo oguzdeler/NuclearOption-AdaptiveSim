@@ -396,7 +396,7 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
             sb.AppendLine($"Stop Reason:          {reason}");
             sb.AppendLine($"Game Version:         {Application.version} (Unity {Application.unityVersion})");
             sb.AppendLine($"AdaptiveSim Enabled:  {_config.EnableAdaptiveSimulation.Value}");
-            sb.AppendLine($"Opt Toggles:          AI={_config.EnableAiUpdateReduction.Value}, Proj={_config.EnableProjectileSimplification.Value}, Sleep={_config.EnableAutomaticRigidbodySleeping.Value}, SimpleAero={_config.EnableSimpleAircraftPhysicsLod.Value}");
+            sb.AppendLine($"Opt Toggles:          AI={_config.EnableAiUpdateReduction.Value}, GroundSea={_config.EnableSpeedScaledGroundSeaUpdates.Value}, SharedPhys={_config.EnableSharedPhysicsCaching.Value}, Sleep={_config.EnableAutomaticRigidbodySleeping.Value}, SimpleAero={_config.EnableSimpleAircraftPhysicsLod.Value}, Pilots={_config.EnableFallenPilotOptimization.Value}");
             sb.AppendLine($"Duration:             {totalMs / 1000f:F1} s ({_sessionFrames} frames)");
             sb.AppendLine();
             sb.AppendLine("--- Frame Time & FPS ---");
