@@ -20,9 +20,9 @@ namespace NuclearOption.AdaptiveSim.Simulation
     {
         private readonly AdaptiveSimConfig _config;
         private readonly ManualLogSource _log;
-        private readonly SpatialGrid _combatGrid = new SpatialGrid(2500f);
+        private readonly SpatialGrid _playerGrid = new SpatialGrid(2500f);
+        private readonly SpatialGrid _combatGrid = new SpatialGrid(2000f);
 
-        // Keyed by Unity instance ID for O(1) lookup without touching Unit fields
         private readonly Dictionary<int, TrackedUnitState> _tracked = new Dictionary<int, TrackedUnitState>(1024);
         private readonly List<int> _staleKeys = new List<int>(128);
         private readonly HashSet<int> _missileTargets = new HashSet<int>();
@@ -30,6 +30,9 @@ namespace NuclearOption.AdaptiveSim.Simulation
         private float _evalTimer;
         private const float EvalIntervalSec = 0.25f;
         private const float CombatWakeCooldownSec = 10f;
+        private const float MinDwellInL0Sec = 3.0f;
+        private const float LocalCombatHotspotRadius = 2500f;
+        private const int MaxAircraftPhysicsLodTransitionsPerTick = 2;
 
         // Diagnostics counters
         public int TotalTracked { get; private set; }
@@ -78,7 +81,6 @@ namespace NuclearOption.AdaptiveSim.Simulation
         public bool ShouldRunThisPhysicsTick(Unit unit, int divisor)
         {
             if (divisor <= 1 || unit == null) return true;
-            // Stagger across units by instance ID so load is spread evenly across ticks
             return ((PhysicsTick + (unit.GetInstanceID() & 0xFF)) % divisor) == 0;
         }
 
@@ -104,13 +106,14 @@ namespace NuclearOption.AdaptiveSim.Simulation
 
         private void EvaluateAllUnits()
         {
+            _playerGrid.Clear();
             _combatGrid.Clear();
             _missileTargets.Clear();
 
-            // 1. Seed combat hotspots: camera, player aircraft, active missiles & their targets
+            // 1. Player/Camera grid uses full configured distances; Combat grid uses tight 2.5km radius
             if (SceneSingleton<CameraStateManager>.i != null)
             {
-                _combatGrid.AddHotspot(SceneSingleton<CameraStateManager>.i.transform.position);
+                _playerGrid.AddHotspot(SceneSingleton<CameraStateManager>.i.transform.position);
             }
 
             var allUnits = UnitRegistry.allUnits;
@@ -121,7 +124,7 @@ namespace NuclearOption.AdaptiveSim.Simulation
 
                 if (u is Aircraft ac && ac.Player != null)
                 {
-                    _combatGrid.AddHotspot(ac.transform.position);
+                    _playerGrid.AddHotspot(ac.transform.position);
                 }
                 else if (u is Missile m)
                 {
@@ -140,8 +143,9 @@ namespace NuclearOption.AdaptiveSim.Simulation
             float mslDist = _config.MissileSimulationDistance.Value;
 
             int l0 = 0, l1 = 0, l2 = 0, l3 = 0;
+            int acPhysLodBudget = MaxAircraftPhysicsLodTransitionsPerTick;
 
-            // 2. Evaluate each unit against spatial hotspots & combat state
+            // 2. Evaluate each unit against player & combat grids
             for (int i = 0; i < allUnits.Count; i++)
             {
                 var u = allUnits[i];
@@ -164,7 +168,23 @@ namespace NuclearOption.AdaptiveSim.Simulation
                 SimLevel desired = ComputeDesiredLevel(u, state, now, acDist, gvDist, mslDist);
                 if (desired != state.Level)
                 {
-                    TransitionUnit(state, desired);
+                    bool demoting = desired > state.Level;
+                    if (demoting && (now - state.LastTransitionTime) < MinDwellInL0Sec)
+                    {
+                        desired = state.Level;
+                    }
+                    else if (u is Aircraft && _config.EnableSimpleAircraftPhysicsLod.Value)
+                    {
+                        if (acPhysLodBudget > 0 || desired == SimLevel.Full)
+                        {
+                            if (desired != SimLevel.Full) acPhysLodBudget--;
+                            TransitionUnit(state, desired);
+                        }
+                    }
+                    else
+                    {
+                        TransitionUnit(state, desired);
+                    }
                 }
 
                 switch (state.Level)
@@ -176,7 +196,7 @@ namespace NuclearOption.AdaptiveSim.Simulation
                 }
             }
 
-            // 3. Prune destroyed/disabled units from _tracked
+            // 3. Prune destroyed units
             _staleKeys.Clear();
             foreach (var kvp in _tracked)
             {
@@ -210,20 +230,23 @@ namespace NuclearOption.AdaptiveSim.Simulation
             {
                 if (ac.Player != null || GameManager.IsLocalAircraft(ac)) return SimLevel.Full;
                 if (ac.gForce >= 2f || ac.radarAlt < 120f) return SimLevel.Full;
-                if (_combatGrid.IsNearAnyHotspot(pos, acDist * hysteresis)) return SimLevel.Full;
+                if (_playerGrid.IsNearAnyHotspot(pos, acDist * hysteresis)) return SimLevel.Full;
+                if (_combatGrid.IsNearAnyHotspot(pos, LocalCombatHotspotRadius * hysteresis)) return SimLevel.Full;
                 return SimLevel.Reduced;
             }
 
             if (u is Missile)
             {
-                if (_combatGrid.IsNearAnyHotspot(pos, mslDist * hysteresis)) return SimLevel.Full;
+                if (_playerGrid.IsNearAnyHotspot(pos, mslDist * hysteresis)) return SimLevel.Full;
+                if (_combatGrid.IsNearAnyHotspot(pos, LocalCombatHotspotRadius * hysteresis)) return SimLevel.Full;
                 return SimLevel.Reduced;
             }
 
             if (u is GroundVehicle gv)
             {
-                if (_combatGrid.IsNearAnyHotspot(pos, gvDist * hysteresis)) return SimLevel.Full;
-                if (gv.rb != null && gv.rb.velocity.sqrMagnitude < 0.05f && !gv.rb.IsSleeping())
+                if (_playerGrid.IsNearAnyHotspot(pos, gvDist * hysteresis)) return SimLevel.Full;
+                if (_combatGrid.IsNearAnyHotspot(pos, LocalCombatHotspotRadius * hysteresis)) return SimLevel.Full;
+                if (_config.EnableAutomaticRigidbodySleeping.Value && gv.rb != null && gv.rb.velocity.sqrMagnitude < 0.05f)
                 {
                     return SimLevel.Sleeping;
                 }
@@ -245,13 +268,11 @@ namespace NuclearOption.AdaptiveSim.Simulation
                 _log.LogInfo($"[AdaptiveSim] {state.Unit?.name} ({state.Unit?.GetType().Name}): {oldLevel} -> {newLevel}");
             }
 
-            // Wake Rigidbody immediately on promotion to Full
             if (newLevel == SimLevel.Full && state.Unit != null && state.Unit.rb != null && state.Unit.rb.IsSleeping())
             {
                 state.Unit.rb.WakeUp();
             }
 
-            // Apply Aircraft SimplePhysics LOD if enabled
             if (_config.EnableSimpleAircraftPhysicsLod.Value && state.Unit is Aircraft ac && ac.LocalSim && !ac.disabled && ac.Player == null)
             {
                 if (newLevel >= SimLevel.Reduced && !ac.simplePhysics)
