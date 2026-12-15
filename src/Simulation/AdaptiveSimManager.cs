@@ -204,24 +204,25 @@ namespace NuclearOption.AdaptiveSim.Simulation
             if (now - state.LastCombatTime < CombatWakeCooldownSec) return SimLevel.Full;
 
             Vector3 pos = u.transform.position;
+            float hysteresis = state.Level == SimLevel.Full ? 1.15f : 1.0f;
 
             if (u is Aircraft ac)
             {
                 if (ac.Player != null || GameManager.IsLocalAircraft(ac)) return SimLevel.Full;
                 if (ac.gForce >= 2f || ac.radarAlt < 120f) return SimLevel.Full;
-                if (_combatGrid.IsNearAnyHotspot(pos, acDist)) return SimLevel.Full;
+                if (_combatGrid.IsNearAnyHotspot(pos, acDist * hysteresis)) return SimLevel.Full;
                 return SimLevel.Reduced;
             }
 
             if (u is Missile)
             {
-                if (_combatGrid.IsNearAnyHotspot(pos, mslDist)) return SimLevel.Full;
+                if (_combatGrid.IsNearAnyHotspot(pos, mslDist * hysteresis)) return SimLevel.Full;
                 return SimLevel.Reduced;
             }
 
             if (u is GroundVehicle gv)
             {
-                if (_combatGrid.IsNearAnyHotspot(pos, gvDist)) return SimLevel.Full;
+                if (_combatGrid.IsNearAnyHotspot(pos, gvDist * hysteresis)) return SimLevel.Full;
                 if (gv.rb != null && gv.rb.velocity.sqrMagnitude < 0.05f && !gv.rb.IsSleeping())
                 {
                     return SimLevel.Sleeping;
