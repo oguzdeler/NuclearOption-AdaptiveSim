@@ -117,35 +117,32 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
                 _overlayVisible = !_overlayVisible;
             }
 
-            if (_config.EnableBenchmarkRecording.Value)
+            if (Input.GetKeyDown(_config.ToggleBenchmarkKey.Value))
             {
-                if (Input.GetKeyDown(_config.ToggleBenchmarkKey.Value))
+                if (_recording)
                 {
-                    if (_recording)
-                    {
-                        StopRecording("Manual stop (F10)");
-                    }
-                    else
-                    {
-                        StartRecording();
-                    }
+                    StopRecording("Manual stop (F10)");
                 }
-
-                // Detect mission state transitions for auto-recording
-                bool inMission = NetworkSceneSingleton<MissionManager>.i != null && UnitRegistry.allUnits.Count > 0;
-                if (_config.AutoRecordInMission.Value)
+                else
                 {
-                    if (inMission && !_wasInMission && !_recording)
-                    {
-                        StartRecording();
-                    }
-                    else if (!inMission && _wasInMission && _recording)
-                    {
-                        StopRecording("Mission ended");
-                    }
+                    StartRecording();
                 }
-                _wasInMission = inMission;
             }
+
+            // Detect mission state transitions for auto-recording
+            bool inMission = NetworkSceneSingleton<MissionManager>.i != null && UnitRegistry.allUnits.Count > 0;
+            if (_config.AutoRecordInMission.Value)
+            {
+                if (inMission && !_wasInMission && !_recording)
+                {
+                    StartRecording();
+                }
+                else if (!inMission && _wasInMission && _recording)
+                {
+                    StopRecording("Mission ended");
+                }
+            }
+            _wasInMission = inMission;
 
             if (!_overlayVisible && !_recording) return;
 

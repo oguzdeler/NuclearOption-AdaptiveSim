@@ -32,7 +32,7 @@ Settings are generated in `BepInEx/config/com.nuclearoption.adaptivesim.cfg` and
 - **`[3. Level 2 - Minimal]`**: `EnableSpeedScaledGroundSeaUpdates`, `GroundVehicleSimulationDistance` (`8000m`), `ShipSimulationDistance` (`12000m`), `MinMovingUpdateDivisor` (`2`), `MaxMovingUpdateDivisor` (`8`).
 - **`[4. Level 3 - Sleeping]`**: `EnableAutomaticRigidbodySleeping`, `DebrisSimulationDistance` (`4000m`), `StationarySpeedThresholdKmh` (`0.5 km/h`).
 - **`[5. Fallen Pilots]`**: `EnableFallenPilotOptimization`, `FallenPilotDespawnSec` (`300s`), `FallenPilotCheckIntervalSec` (`60s`), `PlayerRescueDistance` (`100m`), `DisableFriendlyRescueCollision`.
-- **`[6. Diagnostics]`**: `PerformanceStatistics` (`false`), `EnableBenchmarkRecording` (`false`), `ProfileGameMethods` (`false`), `SampleRigidbodies` (`false`), `AutoRecordInMission` (`false`), `ToggleOverlayKey`, `ToggleBenchmarkKey`.
+- **`[6. Diagnostics]`**: `PerformanceStatistics` (`false`), `ProfileGameMethods` (`false`), `SampleRigidbodies` (`false`), `AutoRecordInMission` (`false`), `ToggleOverlayKey` (`F9`), `ToggleBenchmarkKey` (`F10`).
 
 </details>
 

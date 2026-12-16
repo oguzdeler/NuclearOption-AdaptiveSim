@@ -44,7 +44,6 @@ namespace NuclearOption.AdaptiveSim.Config
 
         // 6. Diagnostics & Benchmarking
         public ConfigEntry<bool> PerformanceStatistics { get; }
-        public ConfigEntry<bool> EnableBenchmarkRecording { get; }
         public ConfigEntry<bool> ProfileGameMethods { get; }
         public ConfigEntry<bool> SampleRigidbodies { get; }
         public ConfigEntry<bool> AutoRecordInMission { get; }
@@ -242,13 +241,6 @@ namespace NuclearOption.AdaptiveSim.Config
                 "Show the on-screen performance diagnostics overlay on startup (toggleable in-game)."
             );
 
-            EnableBenchmarkRecording = config.Bind(
-                "6. Diagnostics",
-                "EnableBenchmarkRecording",
-                false,
-                "Opt-in: allow writing benchmark CSV/summary files to BepInEx/telemetry/ via ToggleBenchmarkKey (F10) or AutoRecordInMission."
-            );
-
             ProfileGameMethods = config.Bind(
                 "6. Diagnostics",
                 "ProfileGameMethods",
@@ -267,7 +259,7 @@ namespace NuclearOption.AdaptiveSim.Config
                 "6. Diagnostics",
                 "AutoRecordInMission",
                 false,
-                "Automatically record benchmark CSV and summary files whenever a mission is active (requires EnableBenchmarkRecording)."
+                "Automatically record benchmark CSV and summary files whenever a mission is active."
             );
 
             ToggleOverlayKey = config.Bind(
