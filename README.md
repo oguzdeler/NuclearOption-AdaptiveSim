@@ -1,9 +1,15 @@
 # Nuclear Option – Adaptive Simulation Mod
 
-A **BepInEx 5** plugin for **Nuclear Option** (Unity Mono) that reduces CPU physics and AI overhead during large battles by dynamically scaling unit simulation rates without altering combat outcomes, targeting, or damage calculations.
+> **Status: Concluded / Archived** — Profiling and code analysis showed that *Nuclear Option* (`0.34.6`) is already heavily optimized out of the box, leaving little room for safe, meaningful FPS gains from adaptive simulation.
 
-<details open>
-<summary><strong>Description</strong></summary>
+### Findings (Summary)
+- **CPU-bound, not GPU-bound:** Heavy battles are limited by Unity's main CPU thread (`~35–50+ ms/frame`), not GPU wait time.
+- **Vanilla is already well-optimized:** Core simulation math (`AeroJob`, `ControlSurfaceJob`, `GroundVehicleJob`, `WaterJob`) already runs multi-threaded with Unity Burst, radar/LoS raycasts (`DetectorManager`) are already batched, terrain details run on GPU compute, and stationary ground vehicles already switch to kinematic physics automatically.
+- **No single big bottleneck to cut:** Roughly half the frame goes to native Unity physics (`PhysicsFixedUpdate`) across active aircraft, missiles, and moving vehicles, while the rest is spread thinly across dozens of small `FixedUpdate`, `Update`, `LateUpdate`, and UI/rendering passes.
+- **Conclusion:** Throttling distant ground/sea units or turrets only saves a few milliseconds per frame because the underlying game systems are already efficient and intertwined with combat/physics.
+
+<details>
+<summary><strong>Original Description</strong></summary>
 
 ### What It Does
 - Reduces unnecessary CPU work on distant, stationary, or non-combat ground, sea, and static units while keeping combat, targeting, missiles, and all active aircraft at full fidelity.
