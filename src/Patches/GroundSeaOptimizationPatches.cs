@@ -73,7 +73,7 @@ namespace NuclearOption.AdaptiveSim.Patches
                 return false;
             }
 
-            int divisor = _manager.GetUpdateDivisor(__instance);
+            int divisor = _manager.GetUpdateDivisor(state);
             return _manager.ShouldRunThisPhysicsTick(__instance, divisor);
         }
 
@@ -87,7 +87,7 @@ namespace NuclearOption.AdaptiveSim.Patches
 
             if (state.Level == SimLevel.Sleeping) return false;
 
-            int divisor = _manager.GetUpdateDivisor(__instance);
+            int divisor = _manager.GetUpdateDivisor(state);
             return _manager.ShouldRunThisPhysicsTick(__instance, divisor);
         }
     }

@@ -12,14 +12,14 @@ namespace NuclearOption.AdaptiveSim.Patches
     {
         private static AdaptiveSimManager _manager;
         private static AdaptiveSimConfig _config;
-        private static FieldInfo _shockwaveYieldField;
+        private static readonly AccessTools.FieldRef<Shockwave, float> ShockwaveYieldRef =
+            AccessTools.FieldRefAccess<Shockwave, float>("yieldKilotons");
 
         public static void Apply(Harmony harmony, AdaptiveSimManager manager, AdaptiveSimConfig config, ManualLogSource log)
         {
             _manager = manager;
             _config = config;
             const BindingFlags any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-            _shockwaveYieldField = typeof(Shockwave).GetField("yieldKilotons", any);
 
             try
             {
@@ -94,7 +94,7 @@ namespace NuclearOption.AdaptiveSim.Patches
         private static void OnShockwaveStartPostfix(Shockwave __instance)
         {
             if (_manager == null || _config == null || __instance == null) return;
-            float yieldKt = _shockwaveYieldField != null ? (float)_shockwaveYieldField.GetValue(__instance) : 0f;
+            float yieldKt = ShockwaveYieldRef(__instance);
             if (yieldKt <= 0f) return;
 
             float blastPower = Mathf.Pow(yieldKt * 1000000f, 0.3333f);

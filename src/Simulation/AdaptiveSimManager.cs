@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Reflection;
 using BepInEx.Logging;
+using HarmonyLib;
 using NuclearOption.AdaptiveSim.Config;
 using NuclearOption.AdaptiveSim.Diagnostics;
 using UnityEngine;
@@ -27,7 +28,6 @@ namespace NuclearOption.AdaptiveSim.Simulation
         private readonly ManualLogSource _log;
         private readonly SpatialGrid _playerGrid = new SpatialGrid(2500f);
         private readonly SpatialGrid _combatGrid = new SpatialGrid(2000f);
-        private readonly SpatialGrid _cameraGrid = new SpatialGrid(2500f);
 
         private readonly Dictionary<int, TrackedUnitState> _tracked = new Dictionary<int, TrackedUnitState>(1024);
         private readonly List<int> _staleKeys = new List<int>(128);
@@ -36,12 +36,12 @@ namespace NuclearOption.AdaptiveSim.Simulation
         private struct ArmedEntry
         {
             public int InstanceId;
-            public int HqId;
             public Vector3 Pos;
             public float MaxRange;
         }
 
-        private readonly List<ArmedEntry> _armedGroundSea = new List<ArmedEntry>(256);
+        private readonly Dictionary<int, List<ArmedEntry>> _armedByHq = new Dictionary<int, List<ArmedEntry>>(8);
+        private readonly List<List<ArmedEntry>> _armedHqBuckets = new List<List<ArmedEntry>>(8);
         private readonly Dictionary<int, float> _defMaxWeaponRange = new Dictionary<int, float>(128);
 
         private float _evalTimer;
@@ -49,10 +49,9 @@ namespace NuclearOption.AdaptiveSim.Simulation
         private const float EvalIntervalSec = 0.25f;
         private const float MinDwellInL0Sec = 3.0f;
         private const float LocalCombatHotspotRadius = 2500f;
-        private const int MaxAircraftPhysicsLodTransitionsPerTick = 2;
 
-        private static readonly FieldInfo WreckDebrisRbField =
-            typeof(Wreckage).GetField("debrisRB", BindingFlags.NonPublic | BindingFlags.Instance);
+        private static readonly AccessTools.FieldRef<Wreckage, Rigidbody> WreckDebrisRbRef =
+            AccessTools.FieldRefAccess<Wreckage, Rigidbody>("debrisRB");
         private static readonly FieldInfo DebrisListField =
             typeof(DebrisManager).GetField("debrisObjects", BindingFlags.NonPublic | BindingFlags.Static);
 
@@ -146,6 +145,12 @@ namespace NuclearOption.AdaptiveSim.Simulation
         {
             if (unit == null || !_config.EnableAdaptiveSimulation.Value) return 1;
             if (!_tracked.TryGetValue(unit.GetInstanceID(), out var state)) return 1;
+            return GetUpdateDivisor(state);
+        }
+
+        public int GetUpdateDivisor(TrackedUnitState state)
+        {
+            if (state == null || !_config.EnableAdaptiveSimulation.Value) return 1;
 
             switch (state.Level)
             {
@@ -233,19 +238,15 @@ namespace NuclearOption.AdaptiveSim.Simulation
             bool runDebrisSleep = (_evalTickCount & 7) == 2;      // every 2.0s
 
             _playerGrid.Clear();
-            _cameraGrid.Clear();
             _combatGrid.Clear();
             _missileTargets.Clear();
             if (runWeaponRangeCheck)
             {
                 _weaponRangeHotUnits.Clear();
-                _armedGroundSea.Clear();
-            }
-
-            // Freecam is only used for Aircraft awareness, NOT for ground/sea viewer checks
-            if (SceneSingleton<CameraStateManager>.i != null)
-            {
-                _cameraGrid.AddHotspot(SceneSingleton<CameraStateManager>.i.transform.position);
+                for (int i = 0; i < _armedHqBuckets.Count; i++)
+                {
+                    _armedHqBuckets[i].Clear();
+                }
             }
 
             var allUnits = UnitRegistry.allUnits;
@@ -271,10 +272,16 @@ namespace NuclearOption.AdaptiveSim.Simulation
                     float r = GetMaxWeaponRange(u);
                     if (r > 2000f)
                     {
-                        _armedGroundSea.Add(new ArmedEntry
+                        int hqId = u.NetworkHQ.GetInstanceID();
+                        if (!_armedByHq.TryGetValue(hqId, out var bucket))
+                        {
+                            bucket = new List<ArmedEntry>(64);
+                            _armedByHq[hqId] = bucket;
+                            _armedHqBuckets.Add(bucket);
+                        }
+                        bucket.Add(new ArmedEntry
                         {
                             InstanceId = u.GetInstanceID(),
-                            HqId = u.NetworkHQ.GetInstanceID(),
                             Pos = u.transform.position,
                             MaxRange = r
                         });
@@ -282,21 +289,33 @@ namespace NuclearOption.AdaptiveSim.Simulation
                 }
             }
 
-            // Case 1: Opposing ground/sea units carrying long-range weapons (cached every 1.0s)
-            if (runWeaponRangeCheck)
+            // Case 1: Opposing ground/sea units carrying long-range weapons (partitioned by HQ, cached every 1.0s)
+            if (runWeaponRangeCheck && _armedHqBuckets.Count > 1)
             {
-                for (int i = 0; i < _armedGroundSea.Count; i++)
+                for (int h1 = 0; h1 < _armedHqBuckets.Count; h1++)
                 {
-                    var a = _armedGroundSea[i];
-                    for (int j = i + 1; j < _armedGroundSea.Count; j++)
+                    var listA = _armedHqBuckets[h1];
+                    if (listA.Count == 0) continue;
+                    for (int h2 = h1 + 1; h2 < _armedHqBuckets.Count; h2++)
                     {
-                        var b = _armedGroundSea[j];
-                        if (a.HqId == b.HqId) continue;
-                        float maxR = a.MaxRange > b.MaxRange ? a.MaxRange : b.MaxRange;
-                        if ((a.Pos - b.Pos).sqrMagnitude <= maxR * maxR)
+                        var listB = _armedHqBuckets[h2];
+                        if (listB.Count == 0) continue;
+                        for (int i = 0; i < listA.Count; i++)
                         {
-                            _weaponRangeHotUnits.Add(a.InstanceId);
-                            _weaponRangeHotUnits.Add(b.InstanceId);
+                            var a = listA[i];
+                            bool aHot = _weaponRangeHotUnits.Contains(a.InstanceId);
+                            for (int j = 0; j < listB.Count; j++)
+                            {
+                                var b = listB[j];
+                                if (aHot && _weaponRangeHotUnits.Contains(b.InstanceId)) continue;
+                                float maxR = a.MaxRange > b.MaxRange ? a.MaxRange : b.MaxRange;
+                                if ((a.Pos - b.Pos).sqrMagnitude <= maxR * maxR)
+                                {
+                                    _weaponRangeHotUnits.Add(a.InstanceId);
+                                    _weaponRangeHotUnits.Add(b.InstanceId);
+                                    aHot = true;
+                                }
+                            }
                         }
                     }
                 }
@@ -304,13 +323,11 @@ namespace NuclearOption.AdaptiveSim.Simulation
 
             float now = Time.unscaledTime;
             bool inMatchStartGrace = Time.timeSinceLevelLoad < _config.MatchStartGracePeriodSec.Value;
-            float acDist = _config.AircraftSimulationDistance.Value;
             float gvDist = _config.GroundVehicleSimulationDistance.Value;
             float shipDist = _config.ShipSimulationDistance.Value;
             float debrisDist = _config.DebrisSimulationDistance.Value;
 
             int l0 = 0, l1 = 0, l2 = 0, l3 = 0;
-            int acPhysLodBudget = MaxAircraftPhysicsLodTransitionsPerTick;
 
             for (int i = 0; i < allUnits.Count; i++)
             {
@@ -341,7 +358,7 @@ namespace NuclearOption.AdaptiveSim.Simulation
 
                 SimLevel desired = inMatchStartGrace
                     ? SimLevel.Full
-                    : ComputeDesiredLevel(u, state, now, acDist, gvDist, shipDist, debrisDist);
+                    : ComputeDesiredLevel(u, state, now, gvDist, shipDist, debrisDist);
 
                 if (desired == SimLevel.Minimal)
                 {
@@ -362,14 +379,6 @@ namespace NuclearOption.AdaptiveSim.Simulation
                     if (demoting && (now - state.LastTransitionTime) < MinDwellInL0Sec)
                     {
                         desired = state.Level;
-                    }
-                    else if (u is Aircraft && _config.EnableSimpleAircraftPhysicsLod.Value)
-                    {
-                        if (acPhysLodBudget > 0 || desired == SimLevel.Full)
-                        {
-                            if (desired != SimLevel.Full) acPhysLodBudget--;
-                            TransitionUnit(state, desired);
-                        }
                     }
                     else
                     {
@@ -412,7 +421,7 @@ namespace NuclearOption.AdaptiveSim.Simulation
             }
         }
 
-        private SimLevel ComputeDesiredLevel(Unit u, TrackedUnitState state, float now, float acDist, float gvDist, float shipDist, float debrisDist)
+        private SimLevel ComputeDesiredLevel(Unit u, TrackedUnitState state, float now, float gvDist, float shipDist, float debrisDist)
         {
             if (!u.LocalSim) return SimLevel.Full;
 
@@ -535,14 +544,14 @@ namespace NuclearOption.AdaptiveSim.Simulation
         private void SleepDistantWreckageAndDebris(float debrisDist)
         {
             var missionMgr = NetworkSceneSingleton<MissionManager>.i;
-            if (missionMgr != null && missionMgr.listWrecks != null && WreckDebrisRbField != null)
+            if (missionMgr != null && missionMgr.listWrecks != null)
             {
                 var wrecks = missionMgr.listWrecks;
                 for (int i = 0; i < wrecks.Count; i++)
                 {
                     var w = wrecks[i];
                     if (w == null) continue;
-                    var rb = WreckDebrisRbField.GetValue(w) as Rigidbody;
+                    var rb = WreckDebrisRbRef(w);
                     if (rb == null || rb.isKinematic || rb.IsSleeping()) continue;
                     if (rb.velocity.sqrMagnitude < 0.25f && rb.angularVelocity.sqrMagnitude < 0.25f)
                     {

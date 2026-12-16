@@ -13,22 +13,21 @@ namespace NuclearOption.AdaptiveSim.Patches
     public static class FallenPilotPatches
     {
         private static AdaptiveSimConfig _config;
-        private static FieldInfo _checkingForCaptureField;
-        private static FieldInfo _slungField;
-        private static FieldInfo _hitPointsField;
-        private static FieldInfo _capturedField;
-        private static FieldInfo _pilotColliderField;
+        private static readonly AccessTools.FieldRef<PilotDismounted, bool> CheckingForCaptureRef =
+            AccessTools.FieldRefAccess<PilotDismounted, bool>("checkingForCapture");
+        private static readonly AccessTools.FieldRef<PilotDismounted, bool> SlungRef =
+            AccessTools.FieldRefAccess<PilotDismounted, bool>("slung");
+        private static readonly AccessTools.FieldRef<PilotDismounted, float> HitPointsRef =
+            AccessTools.FieldRefAccess<PilotDismounted, float>("hitPoints");
+        private static readonly AccessTools.FieldRef<PilotDismounted, bool> CapturedRef =
+            AccessTools.FieldRefAccess<PilotDismounted, bool>("captured");
+        private static readonly AccessTools.FieldRef<PilotDismounted, Collider> PilotColliderRef =
+            AccessTools.FieldRefAccess<PilotDismounted, Collider>("pilotCollider");
 
         public static void Apply(Harmony harmony, AdaptiveSimConfig config, ManualLogSource log)
         {
             _config = config;
             const BindingFlags any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
-
-            _checkingForCaptureField = typeof(PilotDismounted).GetField("checkingForCapture", any);
-            _slungField = typeof(PilotDismounted).GetField("slung", any);
-            _hitPointsField = typeof(PilotDismounted).GetField("hitPoints", any);
-            _capturedField = typeof(PilotDismounted).GetField("captured", any);
-            _pilotColliderField = typeof(PilotDismounted).GetField("pilotCollider", any);
 
             try
             {
@@ -75,7 +74,7 @@ namespace NuclearOption.AdaptiveSim.Patches
             if (pilot == null) return;
             await UniTask.Delay(TimeSpan.FromSeconds(delaySec), ignoreTimeScale: false, cancellationToken: pilot.destroyCancellationToken).SuppressCancellationThrow();
             if (pilot == null || pilot.gameObject == null) return;
-            if (_capturedField != null && (bool)_capturedField.GetValue(pilot)) return;
+            if (CapturedRef(pilot)) return;
             UnityEngine.Object.Destroy(pilot.gameObject);
         }
 
@@ -87,7 +86,7 @@ namespace NuclearOption.AdaptiveSim.Patches
             var otherUnit = collision.gameObject.GetComponentInParent<Unit>();
             if (otherUnit != null && otherUnit.NetworkHQ != null && otherUnit.NetworkHQ == __instance.NetworkHQ)
             {
-                var pilotCol = _pilotColliderField?.GetValue(__instance) as Collider;
+                var pilotCol = PilotColliderRef(__instance);
                 if (pilotCol != null && collision.collider != null)
                 {
                     Physics.IgnoreCollision(pilotCol, collision.collider, true);
@@ -108,14 +107,12 @@ namespace NuclearOption.AdaptiveSim.Patches
         private static async UniTask RunOptimizedCaptureLoop(PilotDismounted pilot)
         {
             if (pilot == null) return;
-            _checkingForCaptureField?.SetValue(pilot, true);
+            CheckingForCaptureRef(pilot) = true;
 
             if (pilot.Networkplayer != null)
             {
                 pilot.Networkplayer.RemovePilotDismounted(pilot);
             }
-
-            List<GridSquare> gridSquares = BattlefieldGrid.GetGridSquaresInRange(pilot.transform.GlobalPosition(), 1000f);
             UnitRegistry.TryGetUnit(pilot.parentUnit, out var parentAircraft);
             CancellationToken cancel = pilot.destroyCancellationToken;
 
@@ -125,7 +122,7 @@ namespace NuclearOption.AdaptiveSim.Patches
             if (pilot.NetworkHQ != null && pilot.NetworkHQ.AnyNearAirbase(pilot.transform.position, out _))
             {
                 pilot.NetworkunitState = Unit.UnitState.Returned;
-                _capturedField?.SetValue(pilot, true);
+                CapturedRef(pilot) = true;
                 pilot.Networkdisabled = true;
                 await UniTask.Delay(2000);
                 if (!cancel.IsCancellationRequested && pilot != null)
@@ -138,25 +135,24 @@ namespace NuclearOption.AdaptiveSim.Patches
             int intervalSec = Mathf.Max(1, Mathf.RoundToInt(_config.FallenPilotCheckIntervalSec.Value));
             int aiElapsedSec = intervalSec; // run initial AI check immediately once landed
             float playerRescueDistSq = _config.PlayerRescueDistance.Value * _config.PlayerRescueDistance.Value;
-            var pilotCol = _pilotColliderField?.GetValue(pilot) as Collider;
+            var pilotCol = PilotColliderRef(pilot);
 
             while (pilot != null && !cancel.IsCancellationRequested)
             {
-                float hp = _hitPointsField != null ? (float)_hitPointsField.GetValue(pilot) : 1f;
-                if (hp <= 0f) break;
+                if (HitPointsRef(pilot) <= 0f) break;
 
-                bool slung = _slungField != null && (bool)_slungField.GetValue(pilot);
-                if (!slung)
+                if (!SlungRef(pilot))
                 {
                     Vector3 pilotPos = pilot.transform.position;
                     Unit closestUnit = null;
 
-                    // Fast 1s check for human players within PlayerRescueDistance (100m default)
-                    var allUnits = UnitRegistry.allUnits;
+                    // Fast 1s check for human players within PlayerRescueDistance (100m default) using allAircraft
+                    var allAircraft = UnitRegistry.allAircraft;
                     float bestPlayerDistSq = playerRescueDistSq;
-                    for (int i = 0; i < allUnits.Count; i++)
+                    for (int i = 0; i < allAircraft.Count; i++)
                     {
-                        if (allUnits[i] is Aircraft pAc && pAc.Player != null && !pAc.disabled && pAc.NetworkHQ != null
+                        var pAc = allAircraft[i];
+                        if (pAc != null && pAc.Player != null && !pAc.disabled && pAc.NetworkHQ != null
                             && pAc.definition.captureCapacity != 0 && pAc != parentAircraft
                             && pAc.speed <= 1f && pAc.radarAlt <= pAc.definition.spawnOffset.y + 1f)
                         {
@@ -174,7 +170,7 @@ namespace NuclearOption.AdaptiveSim.Patches
                     {
                         aiElapsedSec = 0;
                         float closestDistSq = 500f * 500f;
-                        gridSquares = BattlefieldGrid.GetGridSquaresInRange(pilot.transform.GlobalPosition(), 1000f);
+                        var gridSquares = BattlefieldGrid.GetGridSquaresInRange(pilot.transform.GlobalPosition(), 1000f);
 
                         for (int i = 0; i < gridSquares.Count; i++)
                         {

@@ -59,13 +59,13 @@ namespace NuclearOption.AdaptiveSim.Patches
             var attachedUnit = TurretAttachedUnitRef(__instance);
             if (attachedUnit == null || !attachedUnit.LocalSim || attachedUnit is Aircraft) return true;
 
-            var level = _manager.GetLevel(attachedUnit);
-            if (level == SimLevel.Full) return true;
+            var state = _manager.GetState(attachedUnit);
+            if (state == null || state.Level == SimLevel.Full) return true;
 
             // Static/stationary units in L3 keep weapon systems active at Reduced rate
-            int divisor = level == SimLevel.Sleeping
+            int divisor = state.Level == SimLevel.Sleeping
                 ? _config.ReducedSimulationUpdateRate.Value
-                : _manager.GetUpdateDivisor(attachedUnit);
+                : _manager.GetUpdateDivisor(state);
 
             return _manager.ShouldRunThisPhysicsTick(attachedUnit, divisor);
         }
