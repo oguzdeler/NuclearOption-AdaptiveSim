@@ -9,7 +9,7 @@ A **BepInEx 5** plugin for **Nuclear Option** (Unity Mono) that reduces CPU phys
 - Reduces unnecessary CPU work on distant, stationary, or non-combat ground, sea, and static units while keeping combat, targeting, missiles, and all active aircraft at full fidelity.
 - Optimizes fallen pilots with a 60s AI capture/rescue interval (closest unit), immediate 100m human-player rescue responsiveness, no friendly-rescue collisions, and a 300s despawn timer.
 - **Multiplayer:** Runs full optimizations server-side on **Hosts** and **Dedicated Servers** (`Unit.LocalSim`), automatically protecting `Level 0` around all connected human players. Safe on **Clients** (only affects local client debris).
-- Includes an opt-in diagnostics HUD (hidden by default; `F9` default) and opt-in CSV/summary benchmark recorder (`EnableBenchmarkRecording = false` by default) in `BepInEx/telemetry/` for troubleshooting and before/after FPS testing.
+- Includes a toggleable diagnostics HUD (hidden by default; `F9`) and opt-in CSV/summary benchmark recording (disabled by default with no keybind; configurable in Configuration Manager).
 
 <details>
 <summary><strong>Levels (Level 0 – Level 3)</strong></summary>
@@ -32,7 +32,7 @@ Settings are generated in `BepInEx/config/com.nuclearoption.adaptivesim.cfg` and
 - **`[3. Level 2 - Minimal]`**: `EnableSpeedScaledGroundSeaUpdates`, `GroundVehicleSimulationDistance` (`8000m`), `ShipSimulationDistance` (`12000m`), `MinMovingUpdateDivisor` (`2`), `MaxMovingUpdateDivisor` (`8`).
 - **`[4. Level 3 - Sleeping]`**: `EnableAutomaticRigidbodySleeping`, `DebrisSimulationDistance` (`4000m`), `StationarySpeedThresholdKmh` (`0.5 km/h`).
 - **`[5. Fallen Pilots]`**: `EnableFallenPilotOptimization`, `FallenPilotDespawnSec` (`300s`), `FallenPilotCheckIntervalSec` (`60s`), `PlayerRescueDistance` (`100m`), `DisableFriendlyRescueCollision`.
-- **`[6. Diagnostics]`**: `PerformanceStatistics` (`false`), `ProfileGameMethods` (`false`), `SampleRigidbodies` (`false`), `AutoRecordInMission` (`false`), `ToggleOverlayKey` (`F9`), `ToggleBenchmarkKey` (`F10`).
+- **`[6. Diagnostics]`**: `PerformanceStatistics` (`false`), `EnableBenchmarkRecording` (`false`), `ProfileGameMethods` (`false`), `SampleRigidbodies` (`false`), `AutoRecordInMission` (`false`), `ToggleOverlayKey` (`F9`), `ToggleBenchmarkKey` (`None`).
 
 </details>
 

@@ -45,7 +45,7 @@ namespace NuclearOption.AdaptiveSim
             Diagnostics = new BenchmarkDiagnostics();
             Diagnostics.Initialize(SimConfig, SimManager, Logger);
 
-            Logger.LogInfo($"Initialization complete. EnableAdaptiveSimulation={SimConfig.EnableAdaptiveSimulation.Value}. Telemetry outputs to BepInEx/telemetry/");
+            Logger.LogInfo($"Initialization complete. EnableAdaptiveSimulation={SimConfig.EnableAdaptiveSimulation.Value}, EnableBenchmarkRecording={SimConfig.EnableBenchmarkRecording.Value}.");
         }
 
         private void FixedUpdate()

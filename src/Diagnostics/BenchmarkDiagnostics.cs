@@ -112,37 +112,44 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
                 _log.LogInfo($"[BenchmarkDiagnostics] Update loop active. OverlayVisible={_overlayVisible}, AutoRecordInMission={_config.AutoRecordInMission.Value}");
             }
 
-            if (Input.GetKeyDown(_config.ToggleOverlayKey.Value))
+            if (_config.ToggleOverlayKey.Value != KeyCode.None && Input.GetKeyDown(_config.ToggleOverlayKey.Value))
             {
                 _overlayVisible = !_overlayVisible;
             }
 
-            if (Input.GetKeyDown(_config.ToggleBenchmarkKey.Value))
+            if (_config.EnableBenchmarkRecording.Value)
             {
-                if (_recording)
+                if (_config.ToggleBenchmarkKey.Value != KeyCode.None && Input.GetKeyDown(_config.ToggleBenchmarkKey.Value))
                 {
-                    StopRecording("Manual stop (F10)");
+                    if (_recording)
+                    {
+                        StopRecording($"Manual stop ({_config.ToggleBenchmarkKey.Value})");
+                    }
+                    else
+                    {
+                        StartRecording();
+                    }
                 }
-                else
-                {
-                    StartRecording();
-                }
-            }
 
-            // Detect mission state transitions for auto-recording
-            bool inMission = NetworkSceneSingleton<MissionManager>.i != null && UnitRegistry.allUnits.Count > 0;
-            if (_config.AutoRecordInMission.Value)
-            {
-                if (inMission && !_wasInMission && !_recording)
+                // Detect mission state transitions for auto-recording
+                bool inMission = NetworkSceneSingleton<MissionManager>.i != null && UnitRegistry.allUnits.Count > 0;
+                if (_config.AutoRecordInMission.Value)
                 {
-                    StartRecording();
+                    if (inMission && !_wasInMission && !_recording)
+                    {
+                        StartRecording();
+                    }
+                    else if (!inMission && _wasInMission && _recording)
+                    {
+                        StopRecording("Mission ended");
+                    }
                 }
-                else if (!inMission && _wasInMission && _recording)
-                {
-                    StopRecording("Mission ended");
-                }
+                _wasInMission = inMission;
             }
-            _wasInMission = inMission;
+            else if (_recording)
+            {
+                StopRecording("Benchmark recording disabled in config");
+            }
 
             if (!_overlayVisible && !_recording) return;
 
@@ -288,7 +295,7 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
 
         public void StartRecording()
         {
-            if (_recording) return;
+            if (_recording || _config == null || !_config.EnableBenchmarkRecording.Value) return;
 
             string dir = Path.Combine(Paths.BepInExRootPath, "telemetry");
             Directory.CreateDirectory(dir);
@@ -468,8 +475,9 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
 
             GUILayout.BeginArea(_windowRect, _boxStyle);
             string mode = _config.EnableAdaptiveSimulation.Value ? "ADAPTIVE ON" : "BASELINE (VANILLA)";
-            string rec = _recording ? $" [REC {Time.unscaledTime - _sessionStartTime:F0}s]" : " [IDLE]";
-            GUILayout.Label($"Nuclear Option AdaptiveSim [{mode}]{rec}  ({_config.ToggleOverlayKey.Value}: UI | {_config.ToggleBenchmarkKey.Value}: Rec)", _labelStyle);
+            string rec = _recording ? $" [REC {Time.unscaledTime - _sessionStartTime:F0}s]" : (_config.EnableBenchmarkRecording.Value ? " [IDLE]" : "");
+            string recHint = _config.EnableBenchmarkRecording.Value ? $" | {_config.ToggleBenchmarkKey.Value}: Rec" : "";
+            GUILayout.Label($"Nuclear Option AdaptiveSim [{mode}]{rec}  ({_config.ToggleOverlayKey.Value}: UI{recHint})", _labelStyle);
             GUILayout.Label($"FPS: {_hudAvgFps:F1}  |  1% Low: {_hudOnePercentLowFps:F1}  |  Frame: {_hudAvgFrameMs:F2} ms", _labelStyle);
             if (_simManager != null && _config.EnableAdaptiveSimulation.Value)
             {
