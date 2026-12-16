@@ -44,6 +44,7 @@ namespace NuclearOption.AdaptiveSim.Config
 
         // 6. Diagnostics & Benchmarking
         public ConfigEntry<bool> PerformanceStatistics { get; }
+        public ConfigEntry<bool> EnableBenchmarkRecording { get; }
         public ConfigEntry<bool> ProfileGameMethods { get; }
         public ConfigEntry<bool> SampleRigidbodies { get; }
         public ConfigEntry<bool> AutoRecordInMission { get; }
@@ -171,8 +172,8 @@ namespace NuclearOption.AdaptiveSim.Config
             EnableSharedPhysicsCaching = config.Bind(
                 "3. Level 2 - Minimal",
                 "EnableSharedPhysicsCaching",
-                true,
-                "Reuse calculated physics outcomes across undamaged, non-combat units of the same type in Level 2 (damaged units are exempt)."
+                false,
+                "Deprecated/unused: each vehicle always runs its own terrain/physics calculations at its speed-scaled tick rate."
             );
 
             // 4. Level 3 - Sleeping
@@ -241,25 +242,32 @@ namespace NuclearOption.AdaptiveSim.Config
                 "Show the on-screen performance diagnostics overlay on startup (toggleable in-game)."
             );
 
+            EnableBenchmarkRecording = config.Bind(
+                "6. Diagnostics",
+                "EnableBenchmarkRecording",
+                false,
+                "Opt-in: allow writing benchmark CSV/summary files to BepInEx/telemetry/ via ToggleBenchmarkKey (F10) or AutoRecordInMission."
+            );
+
             ProfileGameMethods = config.Bind(
                 "6. Diagnostics",
                 "ProfileGameMethods",
-                true,
-                "Instrument key game FixedUpdate/JobManager methods to measure exact CPU time per method."
+                false,
+                "Opt-in: instrument key game FixedUpdate/JobManager methods to measure exact CPU time per method (adds profiling overhead)."
             );
 
             SampleRigidbodies = config.Bind(
                 "6. Diagnostics",
                 "SampleRigidbodies",
-                true,
-                "Periodically count total and sleeping Rigidbodies every 2 seconds."
+                false,
+                "Opt-in: periodically count total and sleeping Rigidbodies every 2 seconds when the diagnostics overlay or recording is active."
             );
 
             AutoRecordInMission = config.Bind(
                 "6. Diagnostics",
                 "AutoRecordInMission",
                 false,
-                "Automatically record benchmark CSV and summary files whenever a mission is active."
+                "Automatically record benchmark CSV and summary files whenever a mission is active (requires EnableBenchmarkRecording)."
             );
 
             ToggleOverlayKey = config.Bind(

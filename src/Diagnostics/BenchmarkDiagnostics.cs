@@ -117,32 +117,37 @@ namespace NuclearOption.AdaptiveSim.Diagnostics
                 _overlayVisible = !_overlayVisible;
             }
 
-            if (Input.GetKeyDown(_config.ToggleBenchmarkKey.Value))
+            if (_config.EnableBenchmarkRecording.Value)
             {
-                if (_recording)
+                if (Input.GetKeyDown(_config.ToggleBenchmarkKey.Value))
                 {
-                    StopRecording("Manual stop (F10)");
+                    if (_recording)
+                    {
+                        StopRecording("Manual stop (F10)");
+                    }
+                    else
+                    {
+                        StartRecording();
+                    }
                 }
-                else
+
+                // Detect mission state transitions for auto-recording
+                bool inMission = NetworkSceneSingleton<MissionManager>.i != null && UnitRegistry.allUnits.Count > 0;
+                if (_config.AutoRecordInMission.Value)
                 {
-                    StartRecording();
+                    if (inMission && !_wasInMission && !_recording)
+                    {
+                        StartRecording();
+                    }
+                    else if (!inMission && _wasInMission && _recording)
+                    {
+                        StopRecording("Mission ended");
+                    }
                 }
+                _wasInMission = inMission;
             }
 
-            // Detect mission state transitions for auto-recording
-            bool inMission = NetworkSceneSingleton<MissionManager>.i != null && UnitRegistry.allUnits.Count > 0;
-            if (_config.AutoRecordInMission.Value)
-            {
-                if (inMission && !_wasInMission && !_recording)
-                {
-                    StartRecording();
-                }
-                else if (!inMission && _wasInMission && _recording)
-                {
-                    StopRecording("Mission ended");
-                }
-            }
-            _wasInMission = inMission;
+            if (!_overlayVisible && !_recording) return;
 
             float dt = Time.unscaledDeltaTime;
             float frameMs = dt * 1000f;
