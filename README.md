@@ -36,6 +36,21 @@ Settings are generated in `BepInEx/config/com.nuclearoption.adaptivesim.cfg` and
 
 </details>
 
+<details>
+<summary><strong>Benchmark Recording (Opt-In)</strong></summary>
+
+Benchmark recording is **disabled by default** (`EnableBenchmarkRecording = false`, `ToggleBenchmarkKey = None`) so no files or folders are created on your computer unless you opt in.
+
+1. Open **BepInEx Configuration Manager** (or edit `BepInEx/config/com.nuclearoption.adaptivesim.cfg`) under `[6. Diagnostics]`:
+   - Set `EnableBenchmarkRecording = true`.
+   - Bind `ToggleBenchmarkKey` (e.g., `F10`) to start/stop recording manually, or set `AutoRecordInMission = true` to record automatically during active missions.
+   - Optionally enable `ProfileGameMethods = true` or `SampleRigidbodies = true` for deeper per-method/Rigidbody telemetry.
+2. When a recording session is started and stopped, the mod writes two timestamped files into `BepInEx/telemetry/`:
+   - `AdaptiveSim_<modded|vanilla>_<timestamp>.csv` — per-second samples of Avg FPS, 1% Low FPS, frame time (`ms`), unit/vehicle/wreck counts, and (if enabled) profiled method timings.
+   - `AdaptiveSim_<modded|vanilla>_<timestamp>_summary.txt` — overall session averages, 1% lows, unit/Rigidbody stats, and active config toggles.
+
+</details>
+
 </details>
 
 <details>
